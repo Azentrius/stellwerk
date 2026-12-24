@@ -108,6 +108,19 @@ function hook(port: number, body: Record<string, unknown>, extra: { timeoutMs?: 
   return call(port, { headers: AUTH, body: { session_id: 'session-1', cwd: 'C:\\Projekte\\shop-api', ...body }, ...extra });
 }
 
+test('how a session runs and how its turn ended reach the display, over HTTP', async () => {
+  const { hub, port } = await startTestHub();
+  const run = { model: 'claude-opus-5-6', effort: { level: 'high' }, permission_mode: 'auto', context_window: { context_window_size: 1_000_000 } };
+  await hook(port, { hook_event_name: 'UserPromptSubmit', permission_mode: 'auto' }).reply;
+  await hook(port, { hook_event_name: 'Stop', ...run, background_tasks: [{ id: 'b1', type: 'shell', status: 'running', command: 'secret' }] }).reply;
+  const done = hub.board.view().sessions[0]!;
+  assert.deepEqual([done.status, done.model, done.effort, done.mode, done.background], ['done', 'claude-opus-5-6', 'high', 'auto', 1]);
+  await hook(port, { hook_event_name: 'UserPromptSubmit' }).reply;
+  assert.equal((await hook(port, { hook_event_name: 'Interrupt', ...run, source: 'session', reason: 'stop', via: 'client' }).reply).status, 200);
+  assert.deepEqual([hub.board.view().sessions[0]!.status, hub.board.view().sessions[0]!.stopped], ['done', 'session']);
+  assert.doesNotMatch(JSON.stringify(hub.board.view()), /secret/);
+});
+
 function permissionRequest(port: number, command = 'git push origin main', extra: { timeoutMs?: number } = {}) {
   return hook(port, { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command } }, extra);
 }

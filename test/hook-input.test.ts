@@ -91,3 +91,41 @@ test('overlong values are rejected', () => {
   assert.equal(parseHookInput({ ...base, hook_event_name: 'Stop', session_id: 'x'.repeat(201) }).ok, false);
   assert.equal(parseHookInput({ ...base, hook_event_name: 'Stop', session_title: 'x'.repeat(1001) }).ok, false);
 });
+
+test('how a session runs is kept: model, effort, mode and window', () => {
+  const result = parseHookInput({
+    ...base,
+    hook_event_name: 'PostToolUse',
+    tool_name: 'Bash',
+    model: 'claude-opus-5-6',
+    effort: { level: 'medium' },
+    permission_mode: 'auto',
+    context_window: { context_window_size: 1_000_000 },
+  });
+  assert.ok(result.ok);
+  const { model, effort, permission_mode, context_window } = result.event;
+  assert.deepEqual([model, effort?.level, permission_mode, context_window?.context_window_size], ['claude-opus-5-6', 'medium', 'auto', 1_000_000]);
+});
+
+test('an extra in a shape Stellwerk does not know is left out; the event still counts', () => {
+  const result = parseHookInput({
+    ...base,
+    hook_event_name: 'Stop',
+    model: { id: 'claude-opus-5-6' },
+    effort: 'high',
+    permission_mode: 7,
+    context_window: { context_window_size: 'large' },
+    background_tasks: 'none',
+  });
+  assert.ok(result.ok && !isOther(result.event) && result.event.hook_event_name === 'Stop');
+  assert.deepEqual([result.event.model, result.event.effort, result.event.permission_mode, result.event.background_tasks], [undefined, undefined, undefined, undefined]);
+  assert.equal(result.event.context_window?.context_window_size, undefined);
+});
+
+test('of background tasks only the state is kept, never the command', () => {
+  const task = { id: 'b1', type: 'shell', status: 'running', description: 'secret words', command: 'secret command' };
+  const result = parseHookInput({ ...base, hook_event_name: 'Stop', background_tasks: [task] });
+  assert.ok(result.ok);
+  assert.match(JSON.stringify(result.event), /"background_tasks":\[\{"status":"running"\}\]/);
+  assert.doesNotMatch(JSON.stringify(result.event), /secret/);
+});

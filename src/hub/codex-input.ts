@@ -17,6 +17,7 @@ const common = {
   /** Missing (or null) for the app's helper sessions. */
   transcript_path: text(4096).nullable().optional(),
   model: text(200).optional(),
+  permission_mode: text(50).optional().catch(undefined),
 };
 
 const toolName = z.string().min(1).max(500);
@@ -55,7 +56,7 @@ export function parseCodexInput(body: unknown): CodexParseResult {
   if (!parsed.success) return { ok: false, error: z.prettifyError(parsed.error) };
   const data = parsed.data;
   const transcriptPath = data.transcript_path ? data.transcript_path : null;
-  const base = { session_id: data.session_id, cwd: data.cwd, transcript_path: transcriptPath ?? undefined };
+  const base = { session_id: data.session_id, cwd: data.cwd, transcript_path: transcriptPath ?? undefined, model: data.model, permission_mode: data.permission_mode };
   let event: HookEvent;
   if (!known) {
     event = { ...base, hook_event_name: data.hook_event_name, other: true } as HookEvent;
@@ -66,8 +67,7 @@ export function parseCodexInput(body: unknown): CodexParseResult {
         event = { ...base, hook_event_name: 'SessionStart', other: true } as HookEvent;
         break;
       case 'Interrupt':
-        // The turn ends, as with Stop.
-        event = { ...base, hook_event_name: 'Stop' };
+        event = { ...base, hook_event_name: 'Interrupt' };
         break;
       case 'PermissionRequest':
         event = { ...base, hook_event_name: 'PermissionRequest', tool_name: e.tool_name, tool_input: e.tool_input };

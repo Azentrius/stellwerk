@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 2026-12-24. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
+As of 2026-12-25. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
 until they are decided.
 
 **Guardrails for every stage** (they keep applying):
@@ -44,22 +44,21 @@ Stellwerk has not.
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 12, parts 1 and 2 – How a session runs, how its turn ended | Uses events the hub gets already, or gets the same way; touches no guardrail | small |
-| 2 | 22 – Questions and plans on the display | The largest gap to similar tools; begins with a probe and its own security review | medium |
-| 3 | 12, the other parts – What each session is doing | As for parts 1 and 2 | small |
-| 4 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
-| 5 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
-| 6 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
-| 7 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
-| 8 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
-| 9 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
-| 10 | 17 – Shared memory | Read-only check, helps every user at once | small |
-| 11 | 18 – The agents as a track diagram | A page of its own, display only | medium |
-| 12 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
-| 13 | 15, 16 | Tool statistics, background sessions | medium |
-| 14 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
-| 15 | 20 – Jira: a proposal first | Needs the guardrail change | large |
-| 16 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
+| 1 | 22 – Questions and plans on the display | The largest gap to similar tools; begins with a probe and its own security review | medium |
+| 2 | 12, the other parts – What each session is doing | Uses events the hub gets already, or gets the same way; touches no guardrail | small |
+| 3 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
+| 4 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
+| 5 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
+| 6 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
+| 7 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
+| 8 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
+| 9 | 17 – Shared memory | Read-only check, helps every user at once | small |
+| 10 | 18 – The agents as a track diagram | A page of its own, display only | medium |
+| 11 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
+| 12 | 15, 16 | Tool statistics, background sessions | medium |
+| 13 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
+| 14 | 20 – Jira: a proposal first | Needs the guardrail change | large |
+| 15 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
 
 Stages 4, 10, 11 (the stop), 20, 21 and 22 each widen what the hub may do. One threat model for all six,
 begun with stage 22 and brought up to date for each of them, costs less than six reviews and keeps their
@@ -270,6 +269,13 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.12.0 – What a session runs with, how its turn ended ✅
+
+Done in 0.12.0 (see [CHANGELOG](CHANGELOG.md)): parts 1 and 2 of stage 12. Next: stage 22, which begins with
+its probe and its own security review.
+
+---
+
 ## Stage 2 – System values and alerts ✅
 
 CPU, memory and temperatures from LibreHardwareMonitor: done in 0.2.0. Server and app alerts from Uptime
@@ -450,22 +456,18 @@ could not be reached that way anyway. Dictation into the window in front is the 
 
 Proposed on 2026-11-07, from the research of November 2026; part 2 and "not yet looked at" in part 5
 added on 2026-12-24. Today a row says *that* a session waits; these parts say what it runs with, how its
-turn ended and *why* it waits. All display only, in small releases; parts 1 and 2 come together.
+turn ended and *why* it waits. All display only, in small releases. **Parts 1 and 2 are done in 0.12.0.**
 
-1. **Model, effort and permission mode as chips.** The model and the size of the context window come with
-   Claude Code's tool, permission and `Stop` hooks since 2.1.345, so the context gauge no longer needs the
-   hub's own list of models and their windows; the transcript stays the fallback. `permission_mode` comes
-   with every Claude Code event and with most of Codex', `effort.level` with some of Claude Code's (Codex
-   documents none). The modes in which an agent stops asking (`bypassPermissions`, `dontAsk`, `auto`,
-   `acceptEdits`) are marked in the colour of attention: in them requests pass Stellwerk by, and the
-   display says so plainly. So is Codex' automatic review (`approvals_reviewer: auto_review`), for which
-   Stellwerk shows no cards: since Codex 0.180.0 it is the default in eligible `workspace-write` sessions.
-   `PermissionDenied` shows, as a note, what Claude Code's auto mode turned down by itself.
-2. **How a turn ended.** "Done, still running in the background" while commands or subagents go on after
-   the answer, from `background_tasks` in Claude Code's `Stop` (since 2.1.145). "Stopped" when a turn was
-   interrupted, from its `Interrupt` hook, which also says whether a person, another session or the system
-   did it (since 2.1.335); Stellwerk does not take that hook yet. The probe shows what the display says
-   today after Esc, and whether the event accepts HTTP hooks.
+1. **Model, effort and permission mode as chips.** ✅ From Claude Code's tool, permission and turn-end hooks
+   (since 2.1.345) and Codex' events; the modes in which requests pass Stellwerk by are marked in the
+   colour of attention, Codex' automatic review among them. The probe of 2026-12-25 showed that the window
+   the hooks name is the model's (1M), while the desktop app may count with a smaller one (400k): the
+   app's figure goes first. `PermissionDenied` is taken from the documentation; it did not come up in the
+   probe.
+2. **How a turn ended.** ✅ "Done · still running" from `background_tasks` in `Stop`, "Stopped" from the
+   `Interrupt` hook, which comes over HTTP in the desktop app too. Before, a session stopped in the middle
+   of an answer went on showing "Working". Open: a request allowed in the app may keep its card on the
+   display while its command still runs.
 3. **Compaction.** "Compacting…" while it runs, how often a session was compacted, manual or automatic;
    a folded line can show `compact_summary` as plain text. From `PreCompact` and `PostCompact` of both
    agents (Codex since May 2026).

@@ -35,7 +35,7 @@ const usageAnswer = z.object({
 /**
  * The plan's limits from a PostToolUse of the app's usage tool, whose answer is JSON in a text block:
  * {plan: {status, windows: [{label: "5-hour limit" | "Weekly · all models" | "Weekly · Fable", percentUsed,
- * resetsAt}]}}. Anything else of the answer (the session's context) is not kept.
+ * resetsAt}]}}. Of the rest of the answer only the session's window is kept (claudeWindowOfHook).
  */
 export function claudePlanOfHook(body: unknown, at: number): PlanView | null {
   if (typeof body !== 'object' || body === null) return null;
@@ -47,6 +47,23 @@ export function claudePlanOfHook(body: unknown, at: number): PlanView | null {
     .flatMap(claudeLimit)
     .sort((a, b) => a.windowMinutes - b.windowMinutes || Number(a.model !== undefined) - Number(b.model !== undefined));
   return limits.length > 0 ? { provider: 'claude', limits, recordedAt: at } : null;
+}
+
+const windowAnswer = z.object({
+  context: z.object({ session: z.literal('self'), status: z.literal('ok'), contextWindow: z.number().int().min(1000).max(1_000_000_000) }),
+});
+
+/**
+ * The context window the desktop app counts with for the session that asked, from the same answer. It can be
+ * smaller than the model's, which the hooks name (400k of 1M on 2026-12-25). An answer about another session
+ * names that one, not 'self', and a subagent's question is not the session's.
+ */
+export function claudeWindowOfHook(body: unknown): number | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const { hook_event_name: event, tool_name: tool, tool_response: response, agent_id: agent } = body as Record<string, unknown>;
+  if (event !== 'PostToolUse' || tool !== CLAUDE_USAGE_TOOL || agent != null) return null;
+  const parsed = windowAnswer.safeParse(answerOf(response));
+  return parsed.success ? parsed.data.context.contextWindow : null;
 }
 
 /** A tool's answer as the hook carries it: text blocks with JSON in them, or the value itself. */

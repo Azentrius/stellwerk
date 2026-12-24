@@ -288,7 +288,16 @@ function send(session: string, project: string, body: Record<string, unknown>, c
 }
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-send('docs', 'docs', { hook_event_name: 'Stop', session_title: 'Update the install guide' });
+// What a session runs with, as Claude Code's events carry it.
+const run = (model: string, level: string, mode: string) => ({ model, effort: { level }, permission_mode: mode, context_window: { context_window_size: 1_000_000 } });
+send('docs', 'docs', {
+  hook_event_name: 'Stop',
+  session_title: 'Update the install guide',
+  ...run('claude-sonnet-5-6', 'medium', 'acceptEdits'),
+  background_tasks: [{ id: 'b1', type: 'shell', status: 'running' }],
+});
+send('search', 'search-index', { hook_event_name: 'UserPromptSubmit', session_title: 'Faster suggestions' });
+send('search', 'search-index', { hook_event_name: 'Interrupt', source: 'user', reason: 'stop', ...run('claude-opus-5-6', 'high', 'default') });
 send('mobile', 'mobile-app', { hook_event_name: 'UserPromptSubmit', session_title: 'Offline mode' });
 send('mobile', 'mobile-app', { hook_event_name: 'SessionEnd', reason: 'other' });
 send('pipeline', 'data-pipeline', { hook_event_name: 'UserPromptSubmit', session_title: 'Nightly import' });
@@ -302,6 +311,7 @@ send('pipeline', 'data-pipeline', {
   hook_event_name: 'PostToolUse',
   tool_name: 'mcp__ccd_session_mgmt__get_usage',
   tool_input: {},
+  ...run('claude-opus-5-6', 'xhigh', 'auto'),
   tool_response: [
     {
       type: 'text',
@@ -324,6 +334,7 @@ send('design', 'design-tokens', {
   session_title: 'Dark theme contrast',
   tool_name: 'AskUserQuestion',
   tool_input: { questions: [{ question: 'Which contrast level?', options: [{ label: 'AA' }, { label: 'AAA' }] }] },
+  ...run('claude-opus-5-6', 'high', 'plan'),
 });
 await pause(400);
 send('infra', 'infrastructure', { hook_event_name: 'UserPromptSubmit', session_title: 'Renew certificates' });

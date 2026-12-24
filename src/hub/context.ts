@@ -259,6 +259,8 @@ export interface ContextReaderOptions {
    * Codex the latest in its session index.
    */
   onName?: (sessionId: string, name: string) => void;
+  /** Whether Codex' own reviewer decides on a session's requests, as its transcript says last. */
+  onReviewer?: (sessionId: string, auto: boolean) => void;
   /** A Codex session that runs in Codex' command line, as its transcript's first line says; asked once. */
   onTerminal?: (sessionId: string) => void;
   log?: (line: string) => void;
@@ -310,6 +312,8 @@ export class ContextReader {
       if (provider === 'codex') {
         await this.readOrigin(sessionId, checked);
         usage = await readLastFromEnd(checked, codexUsageOfLine);
+        const reviewer = this.options.onReviewer ? await readLastFromEnd(checked, codexReviewerOfLine, MAX_TITLE_READ) : null;
+        if (reviewer !== null && !this.stopped) this.options.onReviewer?.(sessionId, reviewer === 'auto_review');
         const plan = this.options.onPlan ? await readLastFromEnd(checked, codexPlanOfLine) : null;
         if (plan && !this.stopped) this.options.onPlan?.(plan);
       } else {

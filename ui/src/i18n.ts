@@ -12,7 +12,9 @@ import type {
   PermissionOutcome,
   Provider,
   RejectionReason,
+  SessionMode,
   SessionStatus,
+  StoppedBy,
   UptimeKumaProblem,
   WaitingFor,
 } from '../../src/shared/protocol.js';
@@ -116,7 +118,21 @@ export interface Texts {
     session: string;
     unknown: string;
     none: string;
+    effort: string;
+    mode: string;
+    background: string;
+    stillRunning: (n: number) => string;
+    lastTurn: string;
+    stoppedBy: Record<StoppedBy, string>;
+    denied: string;
   };
+  /** A finished turn that was stopped, and one that left something running in the background. */
+  stopped: string;
+  stillRunning: string;
+  /** Effort levels by the agent's name for them; one that is missing here shows as it is. */
+  efforts: Readonly<Record<string, string>>;
+  /** How a session handles permissions: a word for its label, and what that means for Stellwerk. */
+  modes: Record<SessionMode, { short: string; long: string }>;
   /** How a request ended, shortly, for the list of the last decisions. */
   decided: Record<PermissionOutcome, string>;
   restingHide: (n: number) => string;
@@ -335,6 +351,25 @@ const en: Texts = {
     session: 'Session',
     unknown: 'not known',
     none: 'none yet',
+    effort: 'Effort',
+    mode: 'Permissions',
+    background: 'Background',
+    stillRunning: (n) => `${n} still running when the turn ended`,
+    lastTurn: 'Last turn',
+    stoppedBy: { user: 'stopped by you', session: 'stopped by another session', system: 'stopped by the system', unknown: 'stopped' },
+    denied: 'Turned down',
+  },
+  stopped: 'Stopped',
+  stillRunning: 'Done · still running',
+  efforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'extra high', max: 'maximum' },
+  modes: {
+    default: { short: 'Asks', long: 'asks first' },
+    plan: { short: 'Plan', long: 'only plans, changes nothing' },
+    acceptEdits: { short: 'Edits freely', long: 'edits files without asking; that passes Stellwerk by' },
+    auto: { short: 'Auto', long: 'mostly decides itself; that passes Stellwerk by' },
+    dontAsk: { short: 'Never asks', long: 'never asks; what is not allowed is turned down' },
+    bypassPermissions: { short: 'Unchecked', long: 'runs everything unchecked; that passes Stellwerk by' },
+    auto_review: { short: 'Auto review', long: 'Codex reviews requests itself; that passes Stellwerk by' },
   },
   decided: {
     allowed: 'Allowed',
@@ -550,6 +585,25 @@ const de: Texts = {
     session: 'Sitzung',
     unknown: 'unbekannt',
     none: 'noch keins',
+    effort: 'Aufwand',
+    mode: 'Freigaben',
+    background: 'Hintergrund',
+    stillRunning: (n) => (n === 1 ? '1 Aufgabe lief am Ende des Zugs noch' : `${n} Aufgaben liefen am Ende des Zugs noch`),
+    lastTurn: 'Letzter Zug',
+    stoppedBy: { user: 'von dir gestoppt', session: 'von einer anderen Sitzung gestoppt', system: 'vom System gestoppt', unknown: 'gestoppt' },
+    denied: 'Abgelehnt',
+  },
+  stopped: 'Gestoppt',
+  stillRunning: 'Fertig · läuft noch',
+  efforts: { low: 'niedrig', medium: 'mittel', high: 'hoch', xhigh: 'sehr hoch', max: 'maximal' },
+  modes: {
+    default: { short: 'Fragt nach', long: 'fragt nach' },
+    plan: { short: 'Plan', long: 'plant nur, ändert nichts' },
+    acceptEdits: { short: 'Ändert frei', long: 'ändert Dateien ohne Nachfrage, an Stellwerk vorbei' },
+    auto: { short: 'Auto', long: 'entscheidet meist selbst, an Stellwerk vorbei' },
+    dontAsk: { short: 'Fragt nie', long: 'fragt nie, nicht Erlaubtes wird abgelehnt' },
+    bypassPermissions: { short: 'Ungeprüft', long: 'führt alles ungeprüft aus, an Stellwerk vorbei' },
+    auto_review: { short: 'Prüft selbst', long: 'Codex prüft Anfragen selbst, an Stellwerk vorbei' },
   },
   decided: {
     allowed: 'Erlaubt',

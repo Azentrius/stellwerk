@@ -8,8 +8,8 @@ import type { ChecksState, SessionStatus } from '../src/shared/protocol.js';
 import { pickTexts } from '../ui/src/i18n.ts';
 import { elapsed } from '../ui/src/time.ts';
 import { ICONS } from '../ui/src/icons.ts';
-import { naming, providerName } from '../ui/src/naming.ts';
-import { checksState, failingFor, hubState, monitorState, sessionState, state, type State } from '../ui/src/states.ts';
+import { modelName, naming, providerName } from '../ui/src/naming.ts';
+import { checksState, failingFor, hubState, modeState, monitorState, sessionState, state, type State } from '../ui/src/states.ts';
 
 const languages = ['en', 'de'].map((lang) => pickTexts([lang]).texts);
 const en = languages[0]!;
@@ -33,6 +33,30 @@ function assertSpoken(s: State): void {
   }
   if (s.icon) assert.ok(s.icon in ICONS);
 }
+
+test('sessions: a finished turn says when it was stopped or left something running, without judgement', () => {
+  for (const texts of languages) {
+    const stopped = sessionState('done', texts, { stopped: 'user', background: 0 });
+    const running = sessionState('done', texts, { stopped: null, background: 2 });
+    assert.deepEqual([stopped.tone, stopped.icon, running.tone, running.icon], ['neutral', 'ban', 'neutral', 'pending']);
+    assert.equal(new Set([stopped.text, running.text, sessionState('done', texts, { stopped: null, background: 0 }).text]).size, 3);
+    // While it works or waits, how the turn before ended says nothing.
+    assert.equal(sessionState('waiting', texts, { stopped: null, background: 1 }).text, texts.status.waiting);
+  }
+});
+
+test('modes: those in which requests pass Stellwerk by need attention, asking gets no label', () => {
+  const tones = (['default', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions', 'auto_review'] as const).map((mode) => modeState(mode, en)?.tone);
+  assert.deepEqual(tones, [undefined, 'info', 'warning', 'warning', 'warning', 'warning', 'warning']);
+  assert.equal(modeState(null, en), null);
+});
+
+test('models read as people say them; names of another form stay as they are', () => {
+  assert.deepEqual(
+    ['claude-opus-5-6', 'claude-haiku-5-5', 'claude-fable-5', 'claude-sonnet-4-5-20250929', 'claude-opus-5-5[1m]', 'gpt-6-astra', 'claude-3-5-sonnet'].map(modelName),
+    ['Opus 5.6', 'Haiku 5.5', 'Fable 5', 'Sonnet 4.5', 'Opus 5.5', 'gpt-6-astra', 'claude-3-5-sonnet'],
+  );
+});
 
 test('sessions: waiting for approval needs attention, waiting for you is a note, working is good', () => {
   const tones = Object.fromEntries(STATUSES.map((status) => [status, sessionState(status, en).tone]));

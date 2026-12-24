@@ -17,3 +17,11 @@ export function naming(projectName: string, title: string | null, sessionId: str
   if (trimmed) return { name: trimmed, project: trimmed === projectName ? '' : projectName };
   return { name: projectName || sessionId.slice(0, 8), project: '' };
 }
+
+/** A model as people say it: "claude-opus-5-6" is "Opus 5.6"; any other name stays as it is. */
+export function modelName(model: string): string {
+  const parts = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/.exec(model);
+  if (!parts) return model;
+  const [, family = '', major, minor] = parts;
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${major}${minor === undefined ? '' : `.${minor}`}`;
+}

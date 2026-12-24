@@ -46,6 +46,7 @@ import {
   TOKEN_ENV,
   formatSettings,
   isStellwerkHandler,
+  stellwerkHooks,
   lineDiff,
   withStellwerkHooks,
   withoutStellwerkHooks,
@@ -1063,6 +1064,11 @@ async function status(): Promise<void> {
       .flatMap((groups) => (Array.isArray(groups) ? groups : []).flatMap((group) => group.hooks ?? []))
       .filter(isStellwerkHandler) as Array<{ headers?: Record<string, string> }>;
     if (handlers.length === 0) return note(false, 'Claude Code: no Stellwerk hooks. Run stellwerk hooks install');
+    const events = (settings.hooks ?? {}) as Record<string, Array<{ hooks?: unknown[] }>>;
+    const absent = Object.keys(stellwerkHooks(0)).filter(
+      (event) => !(Array.isArray(events[event]) ? events[event] : []).some((group) => (group.hooks ?? []).some(isStellwerkHandler)),
+    );
+    if (absent.length > 0) note(false, `Claude Code: no hook for ${absent.join(', ')} yet, new in this version. Run stellwerk hooks install`);
     const withApp = handlers.every((h) => h.headers?.['X-Stellwerk-App-Session'] !== undefined);
     note(withApp, withApp ? `Claude Code: ${handlers.length} hooks, with the app's session id` : 'Claude Code: hooks without the app\'s session id. Run stellwerk hooks install');
     const token = getUserEnv(TOKEN_ENV) !== null;

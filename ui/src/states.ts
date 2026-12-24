@@ -13,7 +13,9 @@ import type {
   HardwareView,
   HubView,
   PermissionOutcome,
+  SessionMode,
   SessionStatus,
+  SessionView,
   UptimeKumaView,
 } from '../../src/shared/protocol.js';
 import type { Texts } from './i18n.ts';
@@ -66,8 +68,23 @@ const SESSION_TONE: Record<SessionStatus, Tone> = {
   ended: 'neutral',
 };
 
-export function sessionState(status: SessionStatus, texts: Texts): State {
+/**
+ * A session's state. A turn that is done says how it ended, when there is more to say: it was stopped, or
+ * something still runs in the background. Neither needs anyone, so both stay without judgement.
+ */
+export function sessionState(status: SessionStatus, texts: Texts, ending?: Pick<SessionView, 'stopped' | 'background'>): State {
+  if (status === 'done' && ending?.stopped) return state('neutral', texts.stopped, 'ban');
+  if (status === 'done' && ending && ending.background > 0) return state('neutral', texts.stillRunning, 'pending');
   return state(SESSION_TONE[status], texts.status[status], status === 'ended' ? 'ban' : null);
+}
+
+/**
+ * How a session handles permissions, as a label: planning is a note; the modes in which requests pass
+ * Stellwerk by need attention. Asking is the normal case and gets none.
+ */
+export function modeState(mode: SessionMode | null, texts: Texts): State | null {
+  if (mode === null || mode === 'default') return null;
+  return state(mode === 'plan' ? 'info' : 'warning', texts.modes[mode].short);
 }
 
 /**

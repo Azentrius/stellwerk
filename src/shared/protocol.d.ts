@@ -17,6 +17,15 @@ export type WaitingFor = 'question' | 'input' | 'permission' | 'idle';
 /** Whose agent a session is: Claude Code (the Claude app or CLI) or Codex (the Codex app). */
 export type Provider = 'claude' | 'codex';
 
+/**
+ * How a session handles permissions: the agent's own mode, or 'auto_review' when Codex' reviewer decides
+ * ("approve for me"). In all but 'default' and 'plan' requests pass Stellwerk by, some or all of them.
+ */
+export type SessionMode = 'default' | 'plan' | 'acceptEdits' | 'auto' | 'dontAsk' | 'bypassPermissions' | 'auto_review';
+
+/** Who stopped a turn before its end; 'unknown' when the agent does not say (Codex). */
+export type StoppedBy = 'user' | 'session' | 'system' | 'unknown';
+
 /** Tokens in a session's context now, and its model's context window. */
 export interface ContextUsage {
   used: number;
@@ -40,6 +49,18 @@ export interface SessionView {
   question: string | null;
   /** How full the context is, from the transcript's token counts; null until known. */
   context: ContextUsage | null;
+  /** The model it runs with, as its events or its transcript name it; null until known. */
+  model: string | null;
+  /** The effort level of its last turn ("high"); null when the agent does not say. */
+  effort: string | null;
+  /** How it handles permissions; null until known. */
+  mode: SessionMode | null;
+  /** Commands and subagents that still ran in the background when its last turn ended; 0 while it works. */
+  background: number;
+  /** Its last turn was stopped, and by whom; null when it ended by itself or a new one began. */
+  stopped: StoppedBy | null;
+  /** The tool the agent's own check turned down last (Claude Code's auto mode), and when. */
+  denied: { name: string; at: number } | null;
   /** Subagents started and not yet stopped. */
   subagents: number;
   /** The tool that ran last in the session (any agent of it), and when; null until one ran. */

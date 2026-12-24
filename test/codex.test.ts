@@ -33,7 +33,7 @@ import {
 const TRANSCRIPT = 'C:\\Users\\dev\\.codex\\sessions\\2026\\10\\18\\rollout-x.jsonl';
 
 describe('Codex hook events', () => {
-  test('come in the shape the board knows; an interrupt ends the turn like Stop', () => {
+  test('come in the shape the board knows; an interrupt stays one, with model and mode', () => {
     const request = parseCodexInput({
       hook_event_name: 'PermissionRequest',
       session_id: 's',
@@ -51,13 +51,16 @@ describe('Codex hook events', () => {
       session_id: 's',
       cwd: 'C:\\p',
       transcript_path: TRANSCRIPT,
+      model: 'gpt-6-astra',
+      permission_mode: 'default',
       tool_name: 'Bash',
       tool_input: { command: 'git fetch', description: 'why' },
     });
     assert.equal(request.helper, false);
-    const interrupt = parseCodexInput({ hook_event_name: 'Interrupt', session_id: 's', transcript_path: TRANSCRIPT });
+    const interrupt = parseCodexInput({ hook_event_name: 'Interrupt', session_id: 's', transcript_path: TRANSCRIPT, model: 'gpt-6-astra', permission_mode: 'default' });
     assert.ok(interrupt.ok);
-    assert.equal(interrupt.event.hook_event_name, 'Stop');
+    assert.equal(interrupt.event.hook_event_name, 'Interrupt');
+    assert.deepEqual([interrupt.event.model, interrupt.event.permission_mode], ['gpt-6-astra', 'default']);
   });
 
   test("the app's helper sessions have no transcript; unknown events still count as signs of life", () => {

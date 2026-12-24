@@ -10,7 +10,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import type { PlanView } from '../src/shared/protocol.js';
 import { ContextReader, codexPlanOfLine } from '../src/hub/context.ts';
-import { CLAUDE_USAGE_TOOL, PlanBook, claudePlanOfHook } from '../src/hub/plans.ts';
+import { CLAUDE_USAGE_TOOL, PlanBook, claudePlanOfHook, claudeWindowOfHook } from '../src/hub/plans.ts';
 import { pickTexts } from '../ui/src/i18n.ts';
 import { meterTone } from '../ui/src/levels.ts';
 import { currentLimits, limitName, resetText } from '../ui/src/plans.ts';
@@ -115,6 +115,16 @@ describe("The desktop app's usage tool", () => {
       ],
       recordedAt: 1234,
     });
+  });
+
+  test('names the context window the app counts with, only for the session that asked', () => {
+    const context = { session: 'self', status: 'ok', tokensUsed: 92_726, contextWindow: 400_000 };
+    assert.equal(claudeWindowOfHook(usageHook({ context })), 400_000);
+    assert.equal(claudeWindowOfHook(usageHook({ context: { ...context, session: 'local_other' } })), null, 'another session');
+    assert.equal(claudeWindowOfHook(usageHook({ context }, { agent_id: 'a1' })), null, "a subagent's question");
+    assert.equal(claudeWindowOfHook(usageHook({ context }, { tool_name: 'mcp__other__get_usage' })), null);
+    for (const contextWindow of ['400000', 0, -1, 1e12, null]) assert.equal(claudeWindowOfHook(usageHook({ context: { ...context, contextWindow } })), null);
+    assert.equal(claudeWindowOfHook(usageHook({ plan: answer.plan })), null, 'an answer without it');
   });
 
   test('takes nothing from other tools, failures, unknown windows or an answer without limits', () => {
