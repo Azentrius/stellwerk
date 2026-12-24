@@ -28,6 +28,7 @@ node tools/check-browser.ts    # in a real Edge (after the build): the display's
 node tools/check-monitors.ts   # many failing monitors scroll to the last one
 node tools/check-columns.ts    # the agents and the waiting column, a card far down
 node tools/check-quiet.ts      # the display at rest: dims, what wakes it
+node tools/check-screens.ts    # the pages: swipe, tabs, arrow keys, back to the first for a new request
 npm run demo                   # the display with made-up sessions: http://127.0.0.1:4781/?lang=en
 ```
 

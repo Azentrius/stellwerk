@@ -11,9 +11,9 @@ Security problems: do not open a pull request, see SECURITY.md.
 
 - [ ] `npm run typecheck`
 - [ ] `npm test`
-- [ ] `npm run build`, then the four checks in a real Edge (when `ui/` or the hub's answers changed):
+- [ ] `npm run build`, then the five checks in a real Edge (when `ui/` or the hub's answers changed):
       `node tools/check-browser.ts`, `node tools/check-monitors.ts`, `node tools/check-columns.ts`,
-      `node tools/check-quiet.ts`
+      `node tools/check-quiet.ts`, `node tools/check-screens.ts`
 - [ ] The display with `npm run demo` (when `ui/` changed)
 
 <!-- Anything else you tried, and on which setup (Windows version, Claude desktop app, Codex). -->
