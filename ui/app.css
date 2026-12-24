@@ -243,6 +243,8 @@ button { font: inherit; }
 .entry--meter { display: grid; grid-template-columns: 2.8rem minmax(0, 1fr); column-gap: var(--sp-md); align-items: center; }
 .entry--meter > .meter { grid-row: 1 / span 2; }
 .entry--meter > .entry__line { grid-column: 2; }
+/* What a session runs with, on a third line. */
+.agent--run > .meter { grid-row: 1 / span 3; }
 .meter { display: flex; flex-direction: column; gap: 0.3rem; color: var(--text-subtle); }
 .meter__value { font-size: 1rem; line-height: 1; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .meter__bar { display: block; height: 0.2rem; overflow: hidden; background: var(--line); border-radius: var(--radius-pill); }

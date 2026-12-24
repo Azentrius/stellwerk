@@ -8,8 +8,10 @@ import type {
   PermissionOutcome,
   PermissionView,
   Provider,
+  SessionMode,
   SessionStatus,
   SessionView,
+  StoppedBy,
   WaitingFor,
 } from '../shared/protocol.js';
 import { isOther, type HookEvent, type PermissionRequestEvent } from './hook-input.ts';
@@ -23,6 +25,16 @@ export const SETTLED_VISIBLE_MS = 6_000;
 export const IDLE_FORGET_MS = 12 * 60 * 60_000;
 export const MAX_SESSIONS = 100;
 
+/**
+ * A context window as the agent names it: the desktop app's own figure (from its usage tool), which is what
+ * it counts with, or the model's from the hooks. The app's holds until the session changes its model.
+ */
+export interface ContextWindow {
+  size: number;
+  source: 'app' | 'hook';
+  model: string | null;
+}
+
 /** A session as the hub remembers it over a restart (sessions.json): what the display shows of it, no more. */
 export interface SavedSession {
   id: string;
@@ -32,6 +44,8 @@ export interface SavedSession {
   /** As the agent's app names it ('' for none); null: the last part of cwd. */
   project: string | null;
   context: ContextUsage | null;
+  /** The context window its agent named, and for which model. */
+  window?: ContextWindow | null;
   /** The Claude desktop app's own id of the session (`local_…`), when its hooks sent it. */
   appSession?: string | null;
   lastActivity: number;
@@ -71,6 +85,13 @@ export const WRAP_UP_TOOL = 'mcp__ccd_turn__wrap_up';
 /** A question longer than this is cut; the display shows it in one line anyway. */
 export const MAX_QUESTION = 300;
 
+const MODES: ReadonlySet<string> = new Set<SessionMode>(['default', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']);
+const STOPPERS: ReadonlySet<string> = new Set<StoppedBy>(['user', 'session', 'system']);
+/** What a background task's state says while it goes on; anything else has ended or is not known. */
+const RUNNING: ReadonlySet<string> = new Set(['running', 'pending']);
+/** An effort level is one short word. */
+const EFFORT = /^[a-z]{1,20}$/i;
+
 const STATUS_ORDER: Record<SessionStatus, number> = { permission: 0, waiting: 1, working: 2, done: 3, unknown: 4, ended: 5 };
 
 /** The status a session has apart from open requests. */
@@ -107,6 +128,22 @@ interface Session {
   subagentAppRequests: Map<string, { agentId: string; tool: string; inputKey: string; order: number; since: number }>;
   /** How full the context is, from the transcript; null until read. */
   context: ContextUsage | null;
+  /** The window that applies, as the agent named it; null: only assumed from the model (context.ts). */
+  window: ContextWindow | null;
+  /** The user configured the window of its model; then `window` does not count. */
+  windowConfigured: boolean;
+  /** How the main agent runs, from its own events; a subagent may run with another model. */
+  model: string | null;
+  effort: string | null;
+  mode: SessionMode | null;
+  /** Codex' reviewer decides on requests ("approve for me"), from its transcript. */
+  autoReview: boolean;
+  /** Tasks still running in the background at the end of the last turn. */
+  background: number;
+  /** Who stopped the last turn; null when it was not stopped. */
+  stopped: StoppedBy | null;
+  /** The tool the agent's own check turned down last. */
+  denied: { name: string; at: number } | null;
   /** Subagents seen starting (by agent_id) and not yet stopped. */
   subagents: Set<string>;
   /** The tool that ran last (PostToolUse or its failure, of any agent of the session). */
@@ -119,9 +156,11 @@ interface Session {
   endedAt: number | null;
 }
 
-/** Any status but waiting; whatever the session waited for is over. */
+/** Any status but waiting; whatever the session waited for is over, and how its last turn ended. */
 function setStatus(session: Session, base: Exclude<BaseStatus, 'waiting'>): void {
   session.base = base;
+  session.background = 0;
+  session.stopped = null;
   session.waitingFor = null;
   session.waitingSince = null;
   session.question = null;
@@ -132,6 +171,7 @@ function waitFor(session: Session, reason: WaitingFor, now: number, question: st
   if (reason === 'idle' && session.base === 'waiting' && session.waitingFor !== null && session.waitingFor !== 'idle') return;
   if (session.base !== 'waiting' || session.waitingFor !== reason) session.waitingSince = now;
   session.base = 'waiting';
+  session.stopped = null;
   session.waitingFor = reason;
   session.question = reason === 'question' ? question : null;
 }
@@ -200,7 +240,7 @@ export class Board {
     // A subagent's request at the app's card is over when the subagent stops, at the end of the turn or a
     // new prompt; or when its own tool ran or failed (matched together with the held requests, below).
     const name = event.hook_event_name;
-    if (name === 'UserPromptSubmit' || name === 'Stop' || name === 'SessionEnd') session.subagentAppRequests.clear();
+    if (name === 'UserPromptSubmit' || name === 'Stop' || name === 'Interrupt' || name === 'SessionEnd') session.subagentAppRequests.clear();
     else if (agentId !== null && name === 'SubagentStop') {
       for (const [id, request] of session.subagentAppRequests) if (request.agentId === agentId) session.subagentAppRequests.delete(id);
     }
@@ -219,8 +259,24 @@ export class Board {
         session.wrapUp = null;
         if (wrapUp) waitFor(session, wrapUp.reason, now, wrapUp.question);
         else setStatus(session, 'done');
+        session.background = (event.background_tasks ?? []).filter((task) => RUNNING.has(task.status ?? '')).length;
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
       }
+
+      case 'Interrupt': {
+        // The turn was stopped, also in the middle of a tool: neither PostToolUse nor Stop follows.
+        if (agentId !== null) return [];
+        const by = event.source ?? '';
+        session.wrapUp = null;
+        setStatus(session, 'done');
+        session.stopped = STOPPERS.has(by) ? (by as StoppedBy) : 'unknown';
+        return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
+      }
+
+      case 'PermissionDenied':
+        // Nobody was asked: the agent's own check decided. The turn goes on.
+        session.denied = { name: event.tool_name, at: now };
+        return [];
 
       case 'PostToolUse':
       case 'PostToolUseFailure': {
@@ -299,7 +355,6 @@ export class Board {
     waitFor(this.touch(event, now, provider), 'question', now, firstQuestion(event.tool_input));
   }
 
-  /** How full a session's context is now. Returns false for a session the board does not know (any more). */
   /** A name from elsewhere than the session's events (a transcript, Codex' session index); true when it changed. */
   setTitle(sessionId: string, title: string): boolean {
     const session = this.sessions.get(sessionId);
@@ -348,10 +403,34 @@ export class Board {
     return true;
   }
 
-  setContext(sessionId: string, usage: ContextUsage): boolean {
+  /**
+   * How full a session's context is now. The window in `usage` is assumed from the model, unless the user
+   * configured it; one the agent named itself goes before an assumed one. Returns false for a session the
+   * board does not know (any more).
+   */
+  setContext(sessionId: string, usage: ContextUsage, configured = false): boolean {
     const session = this.sessions.get(sessionId);
     if (!session) return false;
     session.context = { used: usage.used, size: usage.size, ...(usage.model ? { model: usage.model } : {}) };
+    session.windowConfigured = configured;
+    fitWindow(session);
+    return true;
+  }
+
+  /** The window the desktop app counts with for this session; true when it changed. */
+  setAppWindow(sessionId: string, size: number): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session || (session.window?.source === 'app' && session.window.size === size && session.window.model === session.model)) return false;
+    session.window = { size, source: 'app', model: session.model };
+    fitWindow(session);
+    return true;
+  }
+
+  /** Whether Codex' reviewer decides on the session's requests; true when that changed. */
+  setAutoReview(sessionId: string, on: boolean): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.autoReview === on) return false;
+    session.autoReview = on;
     return true;
   }
 
@@ -368,6 +447,7 @@ export class Board {
     }
     if (event.cwd) session.cwd = event.cwd;
     if (event.session_title) session.title = event.session_title;
+    if ((event.agent_id ?? null) === null) noteRun(session, event);
     session.lastActivity = now;
     if (session.base === 'ended' && event.hook_event_name !== 'SessionEnd') {
       // Resumed after its end.
@@ -395,6 +475,7 @@ export class Board {
       session.title = s.title;
       session.project = s.project;
       session.context = s.context;
+      session.window = s.window ?? null;
       session.appSession = s.appSession != null && APP_SESSION.test(s.appSession) ? s.appSession : null;
       this.sessions.set(session.id, session);
       restored++;
@@ -413,6 +494,7 @@ export class Board {
         title: s.title,
         project: s.project,
         context: s.context,
+        window: s.window,
         appSession: s.appSession,
         lastActivity: s.lastActivity,
       }));
@@ -494,6 +576,12 @@ export class Board {
           waitingSince: waiting?.since ?? null,
           question: waiting?.question ?? null,
           context: s.context,
+          model: s.model ?? s.context?.model ?? null,
+          effort: s.effort,
+          mode: s.autoReview && (s.mode ?? 'default') === 'default' ? 'auto_review' : s.mode,
+          background: s.background,
+          stopped: s.stopped,
+          denied: s.denied,
           subagents: s.subagents.size,
           lastTool: s.lastTool,
           terminal: s.terminal,
@@ -607,6 +695,15 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     openQuestion: null,
     subagentAppRequests: new Map(),
     context: null,
+    window: null,
+    windowConfigured: false,
+    model: null,
+    effort: null,
+    mode: null,
+    autoReview: false,
+    background: 0,
+    stopped: null,
+    denied: null,
     subagents: new Set(),
     lastTool: null,
     terminal: false,
@@ -614,6 +711,24 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     lastActivity: now,
     endedAt: null,
   };
+}
+
+/** How the main agent runs, as far as its event says: model, effort, mode and the model's window. */
+function noteRun(session: Session, event: HookEvent): void {
+  if (event.model) session.model = event.model;
+  if (event.effort?.level && EFFORT.test(event.effort.level)) session.effort = event.effort.level.toLowerCase();
+  if (event.permission_mode) session.mode = MODES.has(event.permission_mode) ? (event.permission_mode as SessionMode) : null;
+  const size = event.context_window?.context_window_size;
+  if (size === undefined) return;
+  if (session.window?.source === 'app' && session.window.model === session.model) return;
+  session.window = { size, source: 'hook', model: session.model };
+  fitWindow(session);
+}
+
+/** The window the agent named, in place of the one assumed from the model. */
+function fitWindow(session: Session): void {
+  if (!session.context || !session.window || session.windowConfigured) return;
+  session.context = { ...session.context, size: Math.max(session.window.size, session.context.used) };
 }
 
 /**

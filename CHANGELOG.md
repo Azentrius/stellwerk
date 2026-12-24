@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.12.0 – 2026-12-25
+
+Each session says what it runs with and how its turn ended. After the update run `stellwerk hooks install`:
+Claude Code gets two more hooks.
+
+- **What it runs with:** a third line names a session's model and effort ("Opus 5.6 · high") and its mode as
+  a label, unless it is the asking one. Modes in which requests pass Stellwerk by are marked in the colour
+  of attention, Codex' own review ("approve for me") among them. The details say what the mode means.
+- **How a turn ended:** "Done · still running" while commands or subagents go on in the background, and
+  "Stopped" when a turn was stopped, with by whom in the details. Before, a session stopped in the middle of
+  an answer went on showing "Working".
+- **The context's window** is the one the agent names, not one assumed from the model: the desktop app's own
+  figure once the session asked for its usage, else the model's from the hooks. A session of Opus 5.6 showed
+  46 % where the app said 23 %. A window set in `contextWindows` still goes before all.
+- **Turned down by itself:** the details name the tool that Claude Code's auto mode turned down last.
+- **Hooks:** `Interrupt` and `PermissionDenied` are new; `stellwerk status` names hooks that a version
+  added and that are not set up yet. Of background tasks only the state is kept, never the command.
+
 ## 0.11.2 – 2026-12-24
 
 A security update of the library behind the connection between hub and display.

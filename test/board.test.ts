@@ -737,8 +737,8 @@ describe('over a restart of the hub', () => {
     board.apply({ ...event('SessionEnd', { reason: 'other' }), session_id: 'gone' } as HookEvent, 1300);
     const snapshot = board.snapshot();
     assert.deepEqual(snapshot, [
-      { id: SESSION, provider: 'claude', cwd: CWD, title: 'Fix the login', project: null, context: null, appSession: null, lastActivity: 1100 },
-      { id: 'other', provider: 'claude', cwd: CWD, title: null, project: null, context: null, appSession: null, lastActivity: 1200 },
+      { id: SESSION, provider: 'claude', cwd: CWD, title: 'Fix the login', project: null, context: null, window: null, appSession: null, lastActivity: 1100 },
+      { id: 'other', provider: 'claude', cwd: CWD, title: null, project: null, context: null, window: null, appSession: null, lastActivity: 1200 },
     ]);
     assert.doesNotMatch(JSON.stringify(snapshot), /secret prompt|contrast|git push/);
     const again = new Board();
@@ -756,6 +756,113 @@ describe('over a restart of the hub', () => {
     assert.equal(statusOf(board), 'unknown');
     board.sweep(1000 + IDLE_FORGET_MS);
     assert.equal(statusOf(board), undefined);
+  });
+});
+
+describe('How a session runs', () => {
+  const first = (board: Board) => board.view().sessions[0]!;
+  const run = { model: 'claude-opus-5-6', effort: { level: 'medium' }, permission_mode: 'default', context_window: { context_window_size: 1_000_000 } };
+
+  test("model, effort and mode come from the main agent's events, never from a subagent's", () => {
+    const board = new Board();
+    board.apply(event('PostToolUse', { tool_name: 'Bash', ...run }), 1);
+    board.apply(event('PostToolUse', { tool_name: 'Read', agent_id: 'a1', ...run, model: 'claude-haiku-5-5', effort: { level: 'low' }, permission_mode: 'plan' }), 2);
+    assert.deepEqual([first(board).model, first(board).effort, first(board).mode], ['claude-opus-5-6', 'medium', 'default']);
+    // A new mode comes with the next prompt; the model and the effort stay until an event names others.
+    board.apply(event('UserPromptSubmit', { permission_mode: 'plan' }), 3);
+    assert.deepEqual([first(board).model, first(board).effort, first(board).mode], ['claude-opus-5-6', 'medium', 'plan']);
+    board.apply(event('UserPromptSubmit', { permission_mode: 'something new' }), 4);
+    assert.equal(first(board).mode, null, 'a mode Stellwerk does not know is not guessed');
+  });
+
+  test("Codex' own review shows as the mode while the session would ask otherwise", () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit', { permission_mode: 'default' }), 1, 'codex');
+    assert.equal(board.setAutoReview(SESSION, true), true);
+    assert.equal(board.setAutoReview(SESSION, true), false, 'nothing new');
+    assert.equal(first(board).mode, 'auto_review');
+    board.apply(event('UserPromptSubmit', { permission_mode: 'bypassPermissions' }), 2, 'codex');
+    assert.equal(first(board).mode, 'bypassPermissions');
+  });
+
+  test("the window: the app's own figure before the hooks', the hooks' before an assumed one, a configured one before all", () => {
+    const board = new Board();
+    const size = () => first(board).context?.size;
+    const usage = { used: 92_726, size: 200_000, model: 'claude-opus-5-6' };
+    board.apply(event('UserPromptSubmit'), 1);
+    board.setContext(SESSION, usage);
+    assert.equal(size(), 200_000, 'assumed');
+    board.apply(event('PostToolUse', { tool_name: 'Bash', ...run }), 2);
+    assert.equal(size(), 1_000_000, 'from the hooks');
+    assert.equal(board.setAppWindow(SESSION, 400_000), true);
+    assert.equal(size(), 400_000, 'from the app');
+    board.apply(event('Stop', run), 3);
+    board.setContext(SESSION, { ...usage, used: 410_000 });
+    assert.equal(size(), 410_000, 'never below what is used');
+    board.setContext(SESSION, usage);
+    assert.equal(size(), 400_000, 'the next hook does not replace it');
+    board.apply(event('Stop', { ...run, model: 'claude-haiku-5-5' }), 4);
+    assert.equal(size(), 1_000_000, "with another model the app's figure no longer holds");
+    board.setContext(SESSION, { ...usage, size: 300_000 }, true);
+    assert.equal(size(), 300_000, 'configured by the user');
+  });
+
+  test('the window outlasts a restart of the hub', () => {
+    const board = new Board();
+    board.apply(event('PostToolUse', { tool_name: 'Bash', ...run }), 1);
+    board.setAppWindow(SESSION, 400_000);
+    const again = new Board();
+    again.restore(board.snapshot(), 2);
+    again.setContext(SESSION, { used: 100_000, size: 200_000, model: 'claude-opus-5-6' });
+    assert.equal(first(again).context?.size, 400_000);
+  });
+});
+
+describe('How a turn ended', () => {
+  const ending = (board: Board) => { const s = board.view().sessions[0]!; return [s.status, s.stopped, s.background]; };
+
+  test('what still runs in the background counts until the next turn', () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.apply(event('Stop', { background_tasks: [{ status: 'running' }, { status: 'completed' }, {}] }), 2);
+    assert.deepEqual(ending(board), ['done', null, 1]);
+    board.apply(event('SubagentStop', { agent_id: 'helper', agent_type: '' }), 3);
+    assert.deepEqual(ending(board), ['done', null, 1], "the app's helper changes nothing");
+    board.apply(event('UserPromptSubmit'), 4);
+    assert.deepEqual(ending(board), ['working', null, 0]);
+    board.apply(event('Stop', { background_tasks: [] }), 5);
+    assert.deepEqual(ending(board), ['done', null, 0]);
+  });
+
+  test('a stopped turn is over at once, says who stopped it and settles its open request', () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.addPermission('r1', request(), 2, HOLD);
+    const settled = board.apply(event('Interrupt', { source: 'user' }), 3);
+    assert.deepEqual(settled.map((s) => [s.permission.id, s.outcome]), [['r1', 'decided-in-app']]);
+    assert.deepEqual(ending(board), ['done', 'user', 0]);
+    // The held request's connection closes a moment later.
+    board.settle('r1', 'decided-in-app', 4);
+    assert.deepEqual(ending(board), ['done', 'user', 0]);
+    board.apply(event('UserPromptSubmit'), 5);
+    assert.deepEqual(ending(board), ['working', null, 0]);
+    board.apply(event('Interrupt', { source: 'something new' }), 6);
+    assert.deepEqual(ending(board), ['done', 'unknown', 0]);
+  });
+
+  test("a subagent's interrupt leaves the main agent at work", () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.apply(event('Interrupt', { source: 'system', agent_id: 'a1' }), 2);
+    assert.deepEqual(ending(board), ['working', null, 0]);
+  });
+
+  test("what the agent's own check turned down is noted; the turn goes on", () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    assert.deepEqual(board.apply(event('PermissionDenied', { tool_name: 'Bash' }), 2), []);
+    const session = board.view().sessions[0]!;
+    assert.deepEqual([session.status, session.denied], ['working', { name: 'Bash', at: 2 }]);
   });
 });
 

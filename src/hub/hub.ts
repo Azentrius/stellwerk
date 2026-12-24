@@ -43,7 +43,7 @@ import { HardwareWatcher, type HardwareTask } from './hardware.ts';
 import { UptimeKumaWatcher } from './kuma.ts';
 import { isOther, parseHookInput, type HookEvent, type PermissionRequestEvent } from './hook-input.ts';
 import { isOpenableLink, issueLink, monitorLink, openWithShell, pullLink, sessionLink } from './links.ts';
-import { PlanBook, claudePlanOfHook } from './plans.ts';
+import { PlanBook, claudePlanOfHook, claudeWindowOfHook } from './plans.ts';
 import { SessionFile } from './sessions.ts';
 import { displayBuild, loadIndexTemplate, loadStaticFiles, renderIndex } from './static-files.ts';
 
@@ -319,13 +319,18 @@ export async function startHub(options: HubOptions): Promise<Hub> {
         ...options.context,
         log,
         onUsage: (sessionId, usage) => {
-          if (board.setContext(sessionId, usage)) scheduleBroadcast();
+          // A window the user configured for the model stays; otherwise the app's or the hooks' figure counts.
+          const configured = usage.model !== undefined && Object.hasOwn(options.context?.windows ?? {}, usage.model);
+          if (board.setContext(sessionId, usage, configured)) scheduleBroadcast();
         },
         onPlan: (plan) => {
           if (plans.offer(plan)) scheduleBroadcast();
         },
         onName: (sessionId, name) => {
           if (board.setTitle(sessionId, name)) scheduleBroadcast();
+        },
+        onReviewer: (sessionId, auto) => {
+          if (board.setAutoReview(sessionId, auto)) scheduleBroadcast();
         },
         onTerminal: (sessionId) => {
           if (board.setTerminal(sessionId)) scheduleBroadcast();
@@ -474,6 +479,8 @@ export async function startHub(options: HubOptions): Promise<Hub> {
 
     // An Elicitation gets the same empty answer as a status event: the app shows its own dialog.
     for (const { permission, outcome } of board.apply(event, now(), provider)) closeOut(permission, outcome);
+    const window = provider === 'claude' ? claudeWindowOfHook(body) : null;
+    if (window !== null) board.setAppWindow(event.session_id, window);
     noteApp();
     scheduleBroadcast();
     if (options.simulateHang) return; // Claude Code gives up after the hook's timeout

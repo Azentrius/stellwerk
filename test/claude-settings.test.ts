@@ -22,7 +22,9 @@ test("every hook goes to the local hub with the token header, the app's id of th
   const hooks = stellwerkHooks(4780);
   assert.deepEqual(Object.keys(hooks).sort(), [
     'Elicitation',
+    'Interrupt',
     'Notification',
+    'PermissionDenied',
     'PermissionRequest',
     'PostToolUse',
     'PostToolUseFailure',

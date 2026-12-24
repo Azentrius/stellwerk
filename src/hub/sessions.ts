@@ -22,6 +22,10 @@ const savedSession = z.object({
   title: z.string().max(1000).nullable(),
   project: z.string().max(1000).nullable(),
   context: z.object({ used: z.number().nonnegative(), size: z.number().positive(), model: z.string().max(200).optional() }).nullable(),
+  window: z
+    .object({ size: z.number().int().positive(), source: z.enum(['app', 'hook']), model: z.string().max(200).nullable() })
+    .nullable()
+    .optional(),
   appSession: z.string().max(100).nullable().optional(),
   lastActivity: z.number().nonnegative(),
 });

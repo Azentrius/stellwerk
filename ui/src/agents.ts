@@ -1,7 +1,7 @@
 // The agents column: every session with how full its context is in front (the percentage over a thin
 // line), its name (bold), whose agent it is and how long ago it was active on top ("Claude · 12 s"), its
-// project (and subagents) and its state below; the most urgent first (the hub sorts them). All agents look
-// alike. Sessions at rest (resting.ts) make way in one line at the foot, which opens on a tap. A tap on a
+// project (and subagents) and its state below, then what it runs with: model and effort, and its mode when it
+// is not the asking one; the most urgent first (the hub sorts them). All agents look alike. Sessions at rest (resting.ts) make way in one line at the foot, which opens on a tap. A tap on a
 // session (or Enter or Space on it) opens its details below it: folder, model, context, subagents, the tool
 // it used last; the next closes them. When the hub knows where (SessionView.openable), the details end with a
 // button that opens the session in its app. Each session keeps its element while only its content is drawn
@@ -12,11 +12,11 @@
 
 import type { ContextUsage, SessionView } from '../../src/shared/protocol.js';
 import { contextPercent } from './context.ts';
-import { el, entry, icon } from './dom.ts';
+import { el, entry, icon, label } from './dom.ts';
 import type { Texts } from './i18n.ts';
 import { meterTone } from './levels.ts';
-import { naming, providerName } from './naming.ts';
-import { sessionState } from './states.ts';
+import { modelName, naming, providerName } from './naming.ts';
+import { modeState, sessionState } from './states.ts';
 import { ago, elapsed } from './time.ts';
 
 /** The sessions' elements by id, and whose details are open. */
@@ -140,12 +140,17 @@ function agentDetails(session: SessionView, now: number, texts: Texts): HTMLDLis
   const row = (term: string, value: string, mono = false) => list.append(el('dt', undefined, term), el('dd', mono ? 'az-mono' : undefined, value));
   const usage = session.context;
   row(texts.details.folder, session.cwd, true);
-  row(texts.details.model, usage?.model ?? texts.details.unknown);
+  row(texts.details.model, session.model ?? texts.details.unknown);
+  if (session.effort) row(texts.details.effort, effortName(session.effort, texts));
+  if (session.mode) row(texts.details.mode, texts.modes[session.mode].long);
   row(
     texts.details.context,
     usage ? texts.details.contextOf(texts.number(usage.used / 1000, 0), texts.number(usage.size / 1000, 0), texts.number(contextPercent(usage) ?? 0, 0)) : texts.details.unknown,
   );
   row(texts.details.subagents, texts.number(session.subagents, 0));
+  if (session.background > 0) row(texts.details.background, texts.details.stillRunning(session.background));
+  if (session.stopped) row(texts.details.lastTurn, texts.details.stoppedBy[session.stopped]);
+  if (session.denied) row(texts.details.denied, `${session.denied.name} · ${ago(now - session.denied.at, texts)}`);
   row(texts.details.lastTool, session.lastTool ? `${session.lastTool.name} · ${ago(now - session.lastTool.at, texts)}` : texts.details.none);
   row(texts.details.session, session.id.slice(0, 8), true);
   return list;
@@ -156,12 +161,35 @@ function agentEntry(session: SessionView, now: number, texts: Texts): HTMLLIElem
   const details = [project, session.subagents > 0 ? texts.subagents(session.subagents) : ''].filter(Boolean).join(' · ');
   // Whose agent it is, for every session alike, with the time, which is kept short for it ("12 s").
   const time = `${providerName(session.provider, session.terminal, texts)} · ${elapsed(now - session.lastActivity, texts)}`;
-  const item = entry(`agent agent--${session.status} entry--meter`, name, time, details, sessionState(session.status, texts));
+  const item = entry(`agent agent--${session.status} entry--meter`, name, time, details, sessionState(session.status, texts, session));
   item.title = session.cwd;
   item.prepend(contextMeter(session.context, texts));
+  const run = runLine(session, texts);
+  if (run) {
+    item.classList.add('agent--run');
+    item.append(run);
+  }
   return item;
 }
 
+function effortName(effort: string, texts: Texts): string {
+  return texts.efforts[effort] ?? effort;
+}
+
+/** What a session runs with: "Opus 5.6 · high", and its mode as a label. Null when nothing is known, or it ended. */
+function runLine(session: SessionView, texts: Texts): HTMLSpanElement | null {
+  const mode = modeState(session.mode, texts);
+  const what = [session.model ? modelName(session.model) : '', session.effort ? effortName(session.effort, texts) : ''].filter(Boolean).join(' · ');
+  if (session.status === 'ended' || (what === '' && mode === null)) return null;
+  const line = el('span', 'entry__line');
+  line.append(el('span', 'entry__details', what));
+  if (mode && session.mode) {
+    const node = label(mode);
+    node.title = texts.modes[session.mode].long;
+    line.append(node);
+  }
+  return line;
+}
 
 /** The percentage over a thin line; its words are its name and tooltip. Empty while not known. */
 function contextMeter(usage: ContextUsage | null, texts: Texts): HTMLSpanElement {

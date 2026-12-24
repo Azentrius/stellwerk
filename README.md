@@ -18,7 +18,8 @@ requests right there. Like a dispatcher who sees every train on the track diagra
 - **How full the context is.** In front of each session the percentage of its context window that is
   used, 0 to 100 %, over a thin line; from 80 % it needs attention, from 90 % it is red (the app
   compacts the context at about 97 %). The hub takes the token counts of
-  the last answer from the session's transcript.
+  the last answer from the session's transcript, and the window's size from what the agent names
+  (see `contextWindows` under [Configuration](#configuration)).
 - **Permission requests on the display.** Each request becomes a card with the complete input: a shell
   command in full, a file change with path and content, an MCP call with server, tool and parameters.
   **Allow**, **Deny**, or **In the app** to leave it to the Claude app. The oldest request is on top and
@@ -60,6 +61,12 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   requests of the last 24 hours (at most ten): what, when, whose session, and how each ended. A tap opens
   them over the requests, which keep their place; the next tap closes them, and so do a minute without a
   touch and a new request. A restart of the hub keeps them (they come from the audit log).
+- **What it runs with, and how its turn ended.** Below its state each session names its model and effort
+  ("Opus 5.6 · high") and, as a label, its mode when it is not the asking one. The modes in which requests
+  pass Stellwerk by, some or all of them (accept edits, auto, never ask, bypass, and Codex' own review), are
+  marked in the colour of attention: from such a session no card may ever come. A finished turn says when
+  something still runs in the background, and when it was stopped; the details say by whom. Sessions of
+  Claude Code need the hooks of 0.12.0 for the stop (`stellwerk hooks install`).
 - **Open it where it is.** In a session's details a button opens it in its app: a session of the Claude
   desktop app in the app, a chat of the Codex app in Codex. A session waiting for an answer opens there
   with a tap, a pull request, an issue and a failing monitor's page in Uptime Kuma in your default browser. The display says at once where it opens ("Opening
@@ -91,10 +98,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.11.2.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.11.2.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.11.2.zip -DestinationPath .
-cd stellwerk-0.11.2
+(Get-FileHash stellwerk-0.12.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.12.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.12.0.zip -DestinationPath .
+cd stellwerk-0.12.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -148,7 +155,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.11.2.zip
+stellwerk update stellwerk-0.12.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -173,11 +180,14 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.11.2"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.12.0"
 npm link
 ```
 
-Do this after each update: the next one removes this folder, and a link to it would stop working.
+When a version adds hooks for Claude Code, `stellwerk status` says so after the update; run
+`stellwerk hooks install` then (last: 0.12.0).
+
+Do the `npm link` after each update: the next one removes this folder, and a link to it would stop working.
 
 With a GitHub token set up (see below), the status column says when a newer release is out: the hub asks
 `api.github.com` at its start and every six hours for the newest release of `Azentrius/stellwerk`.
@@ -505,7 +515,9 @@ header `Authorization: Bearer $STELLWERK_TOKEN`:
 | `Notification` | waiting for you (`idle_prompt`, `agent_needs_input`, `elicitation_dialog`, `permission_prompt`); other types are named once in `hub.log` | 3 s |
 | `Elicitation` | an MCP server asks something during its tool call: answered at once and empty, so the app shows its own dialog; named once per server in `hub.log` | 3 s |
 | `PostToolUse`, `PostToolUseFailure` | working; a card allowed in the app goes at once | 3 s |
-| `Stop` | done | 3 s |
+| `Stop` | done, and what still runs in the background | 3 s |
+| `Interrupt` | stopped, and by whom; no `Stop` follows (Claude Code 2.1.335 or later) | 3 s |
+| `PermissionDenied` | which tool auto mode turned down by itself, for the session's details | 3 s |
 | `SubagentStart`, `SubagentStop` | counting subagents (pairs by `agent_id`) | 3 s |
 | `SessionEnd` | ended, hidden after 10 minutes | 1 s |
 
@@ -543,7 +555,7 @@ session appears with its first event, which in the desktop app is the first prom
 | `hardwareMonitor` | Show the hardware values; set by `stellwerk hardware install` and `uninstall`. |
 | `uptimeKumaUrl` | Uptime Kuma's address, such as `http://192.0.2.10:3001` (no path); set by `stellwerk kuma key --url`. Needs the API key. |
 | `uptimeKumaIntervalSeconds` | How often to ask Uptime Kuma: 30 to 3600, 60 by default. |
-| `contextWindows` | Context windows by model id for the context meters, for models Stellwerk does not know, e.g. `{ "claude-sonnet-5-5": 1000000 }`. Known: Opus 5.5 with 1M. Otherwise 200k, or 1M once more than 200k are in use. Codex records its window itself. |
+| `contextWindows` | Context windows by model id for the context meters, e.g. `{ "claude-sonnet-5-5": 400000 }`; what stands here goes before all else. Without it the desktop app's own figure counts, once the session asked the app for its usage, then the model's window from Claude Code's hooks (2.1.345 or later), then 1M for Opus 5.5 and 200k for others, or 1M once more than 200k are in use. Codex records its window itself. |
 | `codexHoldSeconds` | How long a Codex request waits on the display before the Codex app shows its own card: 10 to 35, 30 by default. |
 
 Restart the hub after a change.
@@ -619,7 +631,11 @@ Restart the hub after a change.
   approves and the usage of the plan's limits. Prompts, code and answers in them are not read into the
   hub's state and never reach the display.
 - Of what tools return, the hub looks only at the desktop app's answer to `get_usage`, and keeps only
-  the plan's limits from it (percent, window, reset, the model of a model's own limit).
+  the plan's limits from it (percent, window, reset, the model of a model's own limit) and the size of
+  the session's context window.
+- Of how a session runs the hub keeps the model, the effort level and the permission mode; of what runs in
+  the background only how many tasks, never their commands; of a call that auto mode turned down only the
+  tool's name. After a restart it still knows the model and the context window of a session, not the rest.
 - For the names of Codex sessions the hub reads Codex' session index
   (`%USERPROFILE%\.codex\session_index.jsonl`) from its end, and only the name of a session it shows.
   For their projects it reads the Codex app's state file (`%USERPROFILE%\.codex\.codex-global-state.json`)
