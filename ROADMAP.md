@@ -258,6 +258,13 @@ there. Five fit, for the pages still to come.
 
 ---
 
+## 0.11.2 – Security update ✅
+
+Done in 0.11.2 (see [CHANGELOG](CHANGELOG.md)): a newer version of the library behind the connection
+between hub and display, which fixes ways to exhaust the hub's memory or processor.
+
+---
+
 ## Stage 2 – System values and alerts ✅
 
 CPU, memory and temperatures from LibreHardwareMonitor: done in 0.2.0. Server and app alerts from Uptime
