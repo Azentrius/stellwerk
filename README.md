@@ -91,10 +91,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.11.1.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.11.1.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.11.1.zip -DestinationPath .
-cd stellwerk-0.11.1
+(Get-FileHash stellwerk-0.11.2.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.11.2.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.11.2.zip -DestinationPath .
+cd stellwerk-0.11.2
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -148,7 +148,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.11.1.zip
+stellwerk update stellwerk-0.11.2.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -173,7 +173,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.11.1"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.11.2"
 npm link
 ```
 

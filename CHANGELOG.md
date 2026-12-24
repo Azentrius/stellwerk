@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.2 – 2026-12-24
+
+A security update of the library behind the connection between hub and display.
+
+- **ws 8.23.4** instead of 8.22.0. It fixes ways to exhaust the hub's memory or processor over that
+  connection (GHSA-37g9-w4hg-h9qr and later ones). None of them could allow or deny a request, and only a
+  signed-in display gets that far: the hub listens on this computer only and checks host, origin and token
+  before it hands a connection to the library. It never used the compression that one of them needs.
+- **Built with** TypeScript 7.1.2.
+
 ## 0.11.1 – 2026-11-07
 
 The pages' tabs in the status column instead of the dots below the pages.
