@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 2026-11-07. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
+As of 2026-12-24. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
 until they are decided.
 
 **Guardrails for every stage** (they keep applying):
@@ -37,28 +37,33 @@ replaces that guardrail with this one:
 
 ## Order
 
-Proposed on 2026-11-07. Small stages that touch no guardrail come first; the stages that widen what the
-hub may do come once there is one threat model for them.
+Proposed on 2026-11-07, changed on 2026-12-24 after a look at what similar tools offer. Small stages that
+touch no guardrail come first; the stages that widen what the hub may do come once there is one threat
+model for them. Stage 22 comes earlier: answering questions is what the closest alternatives have and
+Stellwerk has not.
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 12 – What each session is doing | Uses events the hub gets already, or gets the same way; touches no guardrail | small |
-| 2 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
-| 3 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
-| 4 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
-| 5 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
-| 6 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
-| 7 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
-| 8 | 17 – Shared memory | Read-only check, helps every user at once | small |
-| 9 | 18 – The agents as a track diagram | A page of its own, display only | medium |
-| 10 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
-| 11 | 15, 16 | Tool statistics, background sessions | medium |
-| 12 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
-| 13 | 20 – Jira: a proposal first | Needs the guardrail change | large |
-| 14 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
+| 1 | 12, parts 1 and 2 – How a session runs, how its turn ended | Uses events the hub gets already, or gets the same way; touches no guardrail | small |
+| 2 | 22 – Questions and plans on the display | The largest gap to similar tools; begins with a probe and its own security review | medium |
+| 3 | 12, the other parts – What each session is doing | As for parts 1 and 2 | small |
+| 4 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
+| 5 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
+| 6 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
+| 7 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
+| 8 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
+| 9 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
+| 10 | 17 – Shared memory | Read-only check, helps every user at once | small |
+| 11 | 18 – The agents as a track diagram | A page of its own, display only | medium |
+| 12 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
+| 13 | 15, 16 | Tool statistics, background sessions | medium |
+| 14 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
+| 15 | 20 – Jira: a proposal first | Needs the guardrail change | large |
+| 16 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
 
-Stages 4, 10, 11 (the stop), 20 and 21 each widen what the hub may do. One threat model for all five,
-brought up to date for each of them, costs less than five reviews and keeps their rules consistent.
+Stages 4, 10, 11 (the stop), 20, 21 and 22 each widen what the hub may do. One threat model for all six,
+begun with stage 22 and brought up to date for each of them, costs less than six reviews and keeps their
+rules consistent.
 
 ---
 
@@ -400,6 +405,11 @@ requests.
   to the front, as Codex Micro does. The keys' colours follow Codex Micro's, which have become a common
   language: white idle, blue working, green done and not yet seen, amber needs you, red error.
 
+**First, the plugins that exist** (added on 2026-12-24). There are free Stream Deck plugins for Windows
+that show each session on a key and allow a request by holding it, "Coding Agents" (MIT) among them. One
+of them is tried before a plugin of Stellwerk's own is written. The probe shows what happens when two
+programs hold the same request through hooks of their own, and whether the plugin keeps to the rule below.
+
 The rule: a key decides only the oldest request, and only while a signed-in display shows its card in
 full, so a decision is still made where it is read. No "always allow", no key for several requests at
 once. A second kind of client that can decide changes the hub's security, so this stage begins with its
@@ -431,27 +441,36 @@ could not be reached that way anyway. Dictation into the window in front is the 
 
 ## Stage 12 – What each session is doing
 
-Proposed on 2026-11-07, from the research of November 2026. Today a row says *that* a session waits;
-these parts say what it runs with and *why* it waits. All display only, in five small releases.
+Proposed on 2026-11-07, from the research of November 2026; part 2 and "not yet looked at" in part 5
+added on 2026-12-24. Today a row says *that* a session waits; these parts say what it runs with, how its
+turn ended and *why* it waits. All display only, in small releases; parts 1 and 2 come together.
 
-1. **Model, effort and permission mode as chips.** The model the hub knows from the transcript already;
-   `permission_mode` comes with every Claude Code event and with most of Codex', `effort.level` with
-   some of Claude Code's (Codex documents none). The modes in which an agent stops asking
-   (`bypassPermissions`, `dontAsk`, `auto`, `acceptEdits`) are marked in the colour of attention: in them
-   requests pass Stellwerk by, and the display says so plainly. `PermissionDenied` shows, as a note, what
-   Claude Code's auto mode turned down by itself.
-2. **Compaction.** "Compacting…" while it runs, how often a session was compacted, manual or automatic;
+1. **Model, effort and permission mode as chips.** The model and the size of the context window come with
+   Claude Code's tool, permission and `Stop` hooks since 2.1.345, so the context gauge no longer needs the
+   hub's own list of models and their windows; the transcript stays the fallback. `permission_mode` comes
+   with every Claude Code event and with most of Codex', `effort.level` with some of Claude Code's (Codex
+   documents none). The modes in which an agent stops asking (`bypassPermissions`, `dontAsk`, `auto`,
+   `acceptEdits`) are marked in the colour of attention: in them requests pass Stellwerk by, and the
+   display says so plainly. So is Codex' automatic review (`approvals_reviewer: auto_review`), for which
+   Stellwerk shows no cards: since Codex 0.180.0 it is the default in eligible `workspace-write` sessions.
+   `PermissionDenied` shows, as a note, what Claude Code's auto mode turned down by itself.
+2. **How a turn ended.** "Done, still running in the background" while commands or subagents go on after
+   the answer, from `background_tasks` in Claude Code's `Stop` (since 2.1.145). "Stopped" when a turn was
+   interrupted, from its `Interrupt` hook, which also says whether a person, another session or the system
+   did it (since 2.1.335); Stellwerk does not take that hook yet. The probe shows what the display says
+   today after Esc, and whether the event accepts HTTP hooks.
+3. **Compaction.** "Compacting…" while it runs, how often a session was compacted, manual or automatic;
    a folded line can show `compact_summary` as plain text. From `PreCompact` and `PostCompact` of both
    agents (Codex since May 2026).
-3. **Why it waits, and its last words.** Instead of "waits for you": a question, idle after a turn, a
+4. **Why it waits, and its last words.** Instead of "waits for you": a question, idle after a turn, a
    dialog of an MCP server, a limit it waits out (the notification types `idle_prompt`,
    `agent_needs_input`, `elicitation_dialog`, `quota_auto_resume_*`). Below it the agent's last one or two
-   sentences, shortened, as text only: Codex' `Stop` carries `last_assistant_message`, as Claude Code's
-   `StopFailure` does; for Claude Code's `Stop` the probe shows whether it does too, otherwise the end of
-   the transcript.
-4. **Who waits longest.** Within each group of the order that exists today, the longest wait first. A
-   count on top ("3 wait · oldest 4 min"), and a pin for a session that is to stay on top.
-5. **Names that tell sessions apart.** Several sessions in one project get their branch or the first
+   sentences, shortened, as text only, from `last_assistant_message`: both agents' `Stop` carries it, Claude
+   Code's since 2.1.47. In its `StopFailure` the field holds the error's text instead (stage 11).
+5. **Who waits longest, and what is new.** Within each group of the order that exists today, the longest
+   wait first. A count on top ("3 wait · oldest 4 min"), and a pin for a session that is to stay on top.
+   A session that finished keeps a mark, "not yet looked at", until it is tapped or gets its next prompt.
+6. **Names that tell sessions apart.** Several sessions in one project get their branch or the first
    characters of their id after the name; the colour set with `/color`, if the hooks carry it.
 
 **How the events come.** Claude Code's `SessionStart` takes no HTTP hooks, so the parts that need it get
@@ -471,14 +490,15 @@ Proposed on 2026-11-07. Two ways for the agents to send their own figures to the
 `127.0.0.1`, neither an outgoing connection. They are the base for stage 9.
 
 1. **A statusline bridge for Claude Code.** A small statusline script hands the JSON that Claude Code
-   gives every statusline to the hub, and prints the user's own statusline unchanged if there is one.
-   It brings the session's cost (`cost.total_cost_usd`), the context's exact share
-   (`context_window.used_percentage`, right for 200k and 1M windows), the plan's windows with their reset
-   (`rate_limits.five_hour`, `seven_day`), the session's name, worktree, repository and pull request.
-   Claude Code starts the script, not the hub, as with Codex' forwarder. To be probed: whether the
-   desktop app runs a statusline at all (likely only the terminal), so the hooks stay the main source.
-   A minimum version, because of a fixed bug with summed instead of current token counts. No call to the
-   unofficial usage endpoint some statuslines use: that would be an outgoing connection.
+   gives every statusline to the hub, and prints the user's own statusline unchanged if there is one. It
+   brings the session's cost (`cost.total_cost_usd`), the context's exact share
+   (`context_window.used_percentage`, counted against the auto-compact window since 2.1.336), the plan's
+   windows with their reset (`rate_limits.five_hour`, `seven_day`), the session's name, worktree,
+   repository and pull request. Claude Code starts the script, not the hub, as with Codex' forwarder. To
+   be probed: whether the desktop app runs a statusline at all (likely only the terminal), so the hooks
+   stay the main source. A minimum version, because of a fixed bug with summed instead of current token
+   counts. No call to the unofficial usage endpoint some statuslines use: that would be an outgoing
+   connection.
 2. **A local OpenTelemetry receiver.** The hub takes OTLP over HTTP in JSON on `127.0.0.1`
    (`/v1/metrics`, `/v1/logs`). Claude Code: `CLAUDE_CODE_ENABLE_TELEMETRY=1`, the exporters `otlp`, read
    at its start only; metrics every 60 s, events every 5 s. Codex: `[otel]` in `~/.codex/config.toml`
@@ -623,6 +643,35 @@ Begins with its own security review.
 
 ---
 
+## Stage 22 – Questions and plans on the display
+
+Proposed on 2026-12-24. When Claude asks a question, the display shows it, but the answer has to be given
+in the app. A plan has no view of its own. Similar tools for the desktop answer both in place.
+
+- **Answering a question.** The card shows every question of the request with its options; a tap picks
+  one, or several where the agent allows it, and **Send** answers. Only the options the agent offers: an
+  answer in one's own words stays in the app, one tap away. Claude Code takes the answer from a
+  `PreToolUse` hook on `AskUserQuestion` (`permissionDecision: "allow"` with the `answers` in
+  `updatedInput`, since 2.1.85).
+- **Reading a plan.** A card for `ExitPlanMode` shows the plan as formatted text instead of raw data,
+  built from elements by the display's own code and never as HTML, with **Approve**, **Keep planning**
+  and **In the app**. Approving a plan approves no tool call.
+- **Codex** keeps the hint and the tap that opens its app: no supported way to answer its questions from
+  a hook is known.
+
+**The probe comes first.** `PreToolUse` runs before the tool, so the app may show its own question only
+after the hook has returned. If so, a held question would keep someone at the keyboard waiting, and the
+hold has to be short, or start only with a tap on the display. The probe also shows whether the desktop
+app takes the answer, what happens when both answer, whether a plan arrives as a permission request, and
+in which permission mode a session goes on after its plan was approved.
+
+**Security.** An `allow` from `PreToolUse` lets a tool run without asking. So the hook is registered for
+these tools only, the hub refuses to answer `allow` there for any other tool, and it sends only what a
+person tapped, checked against the options of that very request. Without an answer the hook returns empty
+and the app asks as before. Begins with its own security review.
+
+---
+
 ## Not planned
 
 From the research of November 2026 and earlier decisions; each would break a guardrail or turn
@@ -637,6 +686,10 @@ Stellwerk from a display that decides with a person into a remote control:
 - **Summaries of sessions by a model:** that would send session content to an AI service. The display
   shows the agent's last words as text instead (stage 12).
 - **Messages between sessions or answers typed into a session,** and speaking to agents (see stage 11).
+  Picking one of the options an agent offers is stage 22.
+- **Approving from a phone, and push messages** (looked at again on 2026-12-24): Claude's Remote Control
+  and Codex in the ChatGPT app do this themselves.
+- **Sessions on other machines over SSH,** as some similar tools show them: the hub would need a tunnel.
 - **A full transcript browser with Markdown:** short extracts as text only.
 - **Gemini CLI and Antigravity** (decided on 2026-11-03).
 
