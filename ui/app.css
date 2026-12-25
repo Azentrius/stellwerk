@@ -152,7 +152,11 @@ button { font: inherit; }
 .input__label { color: var(--text-subtle); flex: none; margin: 0; }
 .input__value { overflow-wrap: anywhere; }
 .input__value.az-mono, .code { font-family: var(--font-mono); font-size: 1rem; }
-.input__note { margin: 0; color: var(--text-subtle); }
+.input__note, .input__hidden { margin: 0; }
+.input__note { color: var(--text-subtle); }
+.input__hidden .az-label { white-space: normal; }
+/* Commands, code and paths character by character in the order they were sent, whatever script they are in. */
+.input__value.az-mono, .code { direction: ltr; unicode-bidi: bidi-override; }
 
 .code {
   margin: 0;

@@ -1,16 +1,24 @@
 // The complete input of a permission request, laid out by tool: a shell command in full, a file change
 // with path and (folded) content, an MCP call with server, tool and parameters. Whatever a layout does
-// not show goes under "More parameters", so nothing Claude Code sent is hidden.
+// not show goes under "More parameters", so nothing Claude Code sent is hidden. Characters that show nothing
+// or turn the text are written out, and a label above says so, as they may stand in a folded part.
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { el, icon } from './dom.ts';
+import { el, icon, label } from './dom.ts';
 import type { Texts } from './i18n.ts';
+import { state } from './states.ts';
+import { hasHidden } from './visible.ts';
 
 type Input = Record<string, unknown>;
 
 export function renderToolInput(tool: string, input: Input, mcpServer: string | null, texts: Texts): HTMLElement {
   const box = el('div', 'input');
+  if (hasHidden(input)) {
+    const note = el('p', 'input__hidden');
+    note.append(label(state('warning', texts.hiddenCharacters)));
+    box.append(note);
+  }
   const shown = new Set<string>();
   const take = (key: string): string | null => {
     const value = input[key];

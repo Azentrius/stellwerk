@@ -11,6 +11,7 @@ import { leadingRequest } from './leading.ts';
 import { reminds } from './due.ts';
 import { duration } from './time.ts';
 import { renderToolInput } from './tool-input.ts';
+import { visible } from './visible.ts';
 
 interface Card {
   view: PermissionView;
@@ -152,7 +153,7 @@ export class QueueView {
     const t = this.texts;
     // Known only after the first read of the session's transcript, so it can change while the card stands.
     const { project } = naming(card.view.project, card.view.title, card.view.sessionId);
-    card.project.textContent = [providerName(card.view.provider, card.view.terminal, t), project].filter(Boolean).join(' · ');
+    card.project.textContent = visible([providerName(card.view.provider, card.view.terminal, t), project].filter(Boolean).join(' · '));
     card.appLabel.data = card.view.terminal ? t.inTerminal : t.inApp;
     const settled = card.view.outcome !== null;
     card.root.classList.toggle('card--settled', settled);

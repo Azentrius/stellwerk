@@ -17,6 +17,7 @@ import type { Texts } from './i18n.ts';
 import { meterTone } from './levels.ts';
 import { modelName, naming, providerName } from './naming.ts';
 import { modeState, sessionState } from './states.ts';
+import { visible } from './visible.ts';
 import { ago, elapsed } from './time.ts';
 
 /** The sessions' elements by id, and whose details are open. */
@@ -162,7 +163,7 @@ function agentEntry(session: SessionView, now: number, texts: Texts): HTMLLIElem
   // Whose agent it is, for every session alike, with the time, which is kept short for it ("12 s").
   const time = `${providerName(session.provider, session.terminal, texts)} · ${elapsed(now - session.lastActivity, texts)}`;
   const item = entry(`agent agent--${session.status} entry--meter`, name, time, details, sessionState(session.status, texts, session));
-  item.title = session.cwd;
+  item.title = visible(session.cwd);
   item.prepend(contextMeter(session.context, texts));
   const run = runLine(session, texts);
   if (run) {

@@ -171,6 +171,8 @@ export interface Texts {
   tool: string;
   parameters: string;
   moreParameters: string;
+  /** Above a request whose input has characters that show nothing or turn the text (visible.ts). */
+  hiddenCharacters: string;
   address: string;
   query: string;
   /** The pages one swipes between: the row of their tabs, each one's name (tooltip and screen readers), and how much waits on the first. */
@@ -406,6 +408,7 @@ const en: Texts = {
   tool: 'Tool',
   parameters: 'Parameters',
   moreParameters: 'More parameters',
+  hiddenCharacters: 'Contains hidden characters, written out here as ‹U+…›',
   address: 'Address',
   query: 'Search',
   pages: { title: 'Pages', agents: 'Agents and approvals', calendar: 'Calendar and tasks', waiting: (n) => (n === 1 ? '1 waits for you' : `${n} wait for you`) },
@@ -641,6 +644,7 @@ const de: Texts = {
   tool: 'Werkzeug',
   parameters: 'Parameter',
   moreParameters: 'Weitere Parameter',
+  hiddenCharacters: 'Enthält versteckte Zeichen, hier ausgeschrieben als ‹U+…›',
   address: 'Adresse',
   query: 'Suche',
   pages: { title: 'Seiten', agents: 'Agenten und Freigaben', calendar: 'Kalender und Aufgaben', waiting: (n) => (n === 1 ? '1 wartet auf dich' : `${n} warten auf dich`) },

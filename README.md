@@ -22,6 +22,7 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   (see `contextWindows` under [Configuration](#configuration)).
 - **Permission requests on the display.** Each request becomes a card with the complete input: a shell
   command in full, a file change with path and content, an MCP call with server, tool and parameters.
+  Characters that hide or reverse text are written out (‹U+202E›), and the card says so.
   **Allow**, **Deny**, or **In the app** to leave it to the Claude app. The oldest request is on top and
   the only one with a filled **Allow**; each card shows how long it has been waiting and how much of the
   hold time is left.
@@ -99,10 +100,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.12.1.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.12.1.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.12.1.zip -DestinationPath .
-cd stellwerk-0.12.1
+(Get-FileHash stellwerk-0.12.2.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.12.2.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.12.2.zip -DestinationPath .
+cd stellwerk-0.12.2
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -156,7 +157,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.12.1.zip
+stellwerk update stellwerk-0.12.2.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -181,7 +182,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.12.1"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.12.2"
 npm link
 ```
 
