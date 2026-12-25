@@ -32,7 +32,7 @@ import type {
 } from '../shared/protocol.js';
 import { CODEX_HOOK_PATH, HOOK_PATH, HOST } from '../config.ts';
 import { AuditLog } from './audit.ts';
-import { Board, QUESTION_TOOLS, projectName, showsNotification, type Permission } from './board.ts';
+import { ANSWERED_IN_APP, Board, projectName, showsNotification, type Permission } from './board.ts';
 import { parseCodexInput } from './codex-input.ts';
 import { CodexProjects } from './codex-projects.ts';
 import { ContextReader } from './context.ts';
@@ -488,8 +488,8 @@ export async function startHub(options: HubOptions): Promise<Hub> {
   }
 
   function holdPermission(event: PermissionRequestEvent, res: http.ServerResponse, provider: Provider): void {
-    if (provider === 'claude' && QUESTION_TOOLS.has(event.tool_name)) {
-      // A question, not a permission: straight back to the app, which asks the user.
+    if (provider === 'claude' && Object.hasOwn(ANSWERED_IN_APP, event.tool_name)) {
+      // A question or a plan, not a permission: straight back to the app, which asks the user.
       board.askUser(event, now());
       scheduleBroadcast();
       return send(res, 200);

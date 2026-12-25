@@ -1321,6 +1321,23 @@ describe('permission requests', () => {
     screen.close();
   });
 
+  test('a plan (ExitPlanMode) goes straight back to the app: no card that could seem to approve it, no audit entry', async () => {
+    const { port, auditFile } = await startTestHub();
+    const screen = await display(port);
+    const started = Date.now();
+    const plan = { plan: '# Plan: secret words', planFilePath: 'C:\\plans\\p.md' };
+    const reply = await hook(port, { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: plan }).reply;
+    assert.deepEqual([reply.status, reply.body], [200, '']);
+    assert.ok(Date.now() - started < 1000, 'answered at once');
+    const state = await screen.state((s) => s.sessions[0]?.waitingFor === 'plan');
+    assert.equal(state.permissions.length, 0);
+    assert.doesNotMatch(JSON.stringify(state), /secret words/);
+    await hook(port, { hook_event_name: 'PostToolUse', tool_name: 'ExitPlanMode', tool_input: {} }).reply;
+    await screen.state((s) => s.sessions[0]?.status === 'working');
+    assert.deepEqual(auditLines(auditFile), []);
+    screen.close();
+  });
+
   test("a turn that ends with a question in the app's box waits for the answer, as the app sends it", async () => {
     const { port } = await startTestHub();
     const screen = await display(port);

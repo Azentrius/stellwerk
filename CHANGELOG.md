@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.1 – 2026-12-25
+
+Plans are answered in the app, like questions: **Allow** on the display did not approve them.
+
+- **Plans:** when Claude Code presented a plan, the display showed a card, but **Allow** had no effect: the
+  display and the audit log said "allowed" and the session went on waiting in the app. The hub now hands a
+  plan back at once, and the session stands under "Answer in the app" as "Plan". A tap opens it there.
+  Denying a plan did work and is now done in the app as well.
+- A plan answered in the app also left its card on the display until the hold time was over. There is no
+  such card any more.
+- **Questions** keep their text and how long they have waited: a few seconds later the app sends a general
+  notice, which turned "Question" into "Permission".
+
 ## 0.12.0 – 2026-12-25
 
 Each session says what it runs with and how its turn ended. After the update run `stellwerk hooks install`:

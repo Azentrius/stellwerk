@@ -223,6 +223,7 @@ const en: Texts = {
   },
   waitingFor: {
     question: 'Question',
+    plan: 'Plan',
     input: 'Needs input',
     permission: 'Permission',
   },
@@ -457,6 +458,7 @@ const de: Texts = {
   },
   waitingFor: {
     question: 'Rückfrage',
+    plan: 'Plan',
     input: 'Braucht eine Eingabe',
     permission: 'Freigabe',
   },
