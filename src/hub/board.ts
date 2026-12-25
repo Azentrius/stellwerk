@@ -595,10 +595,10 @@ export class Board {
       })
       .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.lastActivity - a.lastActivity);
 
-    const all = [...this.permissions.values()];
-    const open = all.filter((p) => p.outcome === null).sort((a, b) => a.receivedAt - b.receivedAt);
-    const settled = all.filter((p) => p.outcome !== null).sort((a, b) => (b.resolvedAt ?? 0) - (a.resolvedAt ?? 0));
-    const permissions = [...open, ...settled].map((p): PermissionView => {
+    // The oldest first. A settled one keeps its place until it goes, so no other card takes it while a finger
+    // is on its way there.
+    const inOrder = [...this.permissions.values()].sort((a, b) => a.receivedAt - b.receivedAt);
+    const permissions = inOrder.map((p): PermissionView => {
       const session = this.sessions.get(p.sessionId);
       return {
         id: p.id,

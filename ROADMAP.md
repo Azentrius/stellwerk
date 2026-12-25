@@ -269,6 +269,13 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.12.3 – Allow counts only for what was seen ✅
+
+Done in 0.12.3 (see [CHANGELOG](CHANGELOG.md)): a long command has to be read to its end before **Allow** works,
+and a card that has only just moved under the finger takes no tap. Both found in the security review of stage 22.
+
+---
+
 ## 0.12.2 – Hidden characters are written out ✅
 
 Done in 0.12.2 (see [CHANGELOG](CHANGELOG.md)): a command with characters that hide or reverse text could look

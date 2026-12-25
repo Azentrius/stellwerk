@@ -178,13 +178,13 @@ describe('permission requests', () => {
     assert.equal(board.view().permissions[0]?.outcome, 'denied');
   });
 
-  test('open requests come oldest first, settled ones after them, and those go after a few seconds', () => {
+  test('requests come oldest first, a settled one keeps its place and goes after a few seconds', () => {
     const board = new Board();
-    board.addPermission('old', request(), 1, HOLD);
-    board.addPermission('new', request({ command: 'ls' }), 2, HOLD);
-    board.addPermission('settled', request({ command: 'pwd' }), 3, HOLD);
-    board.settle('settled', 'allowed', 10);
-    assert.deepEqual(board.view().permissions.map((p) => p.id), ['old', 'new', 'settled']);
+    board.addPermission('new', request({ command: 'ls' }), 3, HOLD);
+    board.addPermission('settled', request({ command: 'pwd' }), 1, HOLD);
+    board.addPermission('old', request(), 2, HOLD);
+    board.settle('settled', 'timed-out', 10);
+    assert.deepEqual(board.view().permissions.map((p) => p.id), ['settled', 'old', 'new']);
     board.sweep(10 + SETTLED_VISIBLE_MS - 1);
     assert.equal(board.view().permissions.length, 3);
     board.sweep(10 + SETTLED_VISIBLE_MS);

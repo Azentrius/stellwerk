@@ -13,7 +13,7 @@ import { issueKey, renderCalendar } from './calendar.ts';
 import { renderDecisions } from './decisions.ts';
 import { renderAnswers } from './answers.ts';
 import { newReminders, waitingForAnswer } from './due.ts';
-import { alert, byId, el, icon, label } from './dom.ts';
+import { alert, byId, el, fadeWhileMore, icon, label } from './dom.ts';
 import { TimedFold } from './fold.ts';
 import { renderHardware, renderPlans } from './hardware.ts';
 import { pickTexts } from './i18n.ts';
@@ -65,7 +65,7 @@ for (const node of document.querySelectorAll<HTMLElement>('[data-text]')) {
   if (typeof value === 'string') node.textContent = value;
 }
 
-const queue = new QueueView(byId('queue'), texts, decide);
+const queue = new QueueView(byId('queue'), texts, decide, () => toast(texts.tooSoon));
 const agents = byId<HTMLUListElement>('agents');
 const agentsEmpty = byId('agents-empty');
 const agentsCount = byId('agents-count');
@@ -87,6 +87,7 @@ const toggleDetails = (id: string) => {
  */
 const decisionsParts = { section: byId('decisions'), button: byId<HTMLButtonElement>('decisions-toggle'), list: byId<HTMLUListElement>('decisions-list') };
 const decisionsLine = new TimedFold();
+let decisionsWereOpen = false;
 restingButton.type = 'button';
 restingItem.append(restingButton);
 const answers = byId<HTMLUListElement>('answers');
@@ -292,12 +293,20 @@ function tick(): void {
   const nothing = (state?.permissions.length ?? 0) === 0 && due.length === 0 && open.length === 0;
   waitingEmpty.hidden = !nothing;
   waitingList.hidden = nothing;
+  queue.look();
   fadeWhileMore(waitingList, 'waiting--more');
-  renderDecisions(decisionsParts, state?.decisions ?? [], decisionsLine.isOpen(now), now, texts);
+  // Folded, by a new request or after a while, the decisions uncover the cards they lay over.
+  const decisionsOpen = decisionsLine.isOpen(now);
+  if (decisionsWereOpen && !decisionsOpen) queue.moved();
+  decisionsWereOpen = decisionsOpen;
+  renderDecisions(decisionsParts, state?.decisions ?? [], decisionsOpen, now, texts);
 
   // The pages: the first one's tab carries how much waits there; something new that waits goes back to it.
   pages.show(pagesOf(state), texts.pages, queue.openCount() + due.length);
-  if (home.update(waitingKeys(state))) pages.home();
+  if (home.update(waitingKeys(state))) {
+    pages.home();
+    queue.moved();
+  }
   renderCalendar(calendarParts, state?.calendar ?? null, state?.issues ?? null, state?.github?.issuesProblem ?? null, issueTaps, now, texts);
   markScrolling(calendarParts.agenda, 'agenda--more');
   markScrolling(tasksNode, 'tasks--more');
@@ -345,14 +354,6 @@ function tick(): void {
   document.body.classList.toggle('night', resting && atNight);
   if (resting && !wasResting) pages.home();
   wasResting = resting;
-}
-
-/**
- * A list's bottom fades out while more of it is below, so its last entry can be read in full at the end. At
- * each render and as the list scrolls, not only with the next second.
- */
-function fadeWhileMore(node: HTMLElement, className: string): void {
-  node.classList.toggle(className, node.scrollHeight - node.scrollTop - node.clientHeight > 4);
 }
 
 /**
@@ -436,6 +437,8 @@ waitingList.addEventListener('scroll', () => fadeWhileMore(waitingList, 'waiting
 monitorsFailing.addEventListener('scroll', () => markScrolling(monitorsFailing, 'monitors__failing--more'), { passive: true });
 decisionsParts.button.addEventListener('click', () => {
   decisionsLine.toggle(Date.now() + clockOffset);
+  // Folded by the person's own tap, the cards below are no surprise.
+  decisionsWereOpen = false;
   tick();
 });
 // Touching the open decisions keeps them open.

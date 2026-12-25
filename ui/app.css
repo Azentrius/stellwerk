@@ -129,11 +129,14 @@ button { font: inherit; }
 .card__hold-bar { display: block; height: 100%; background: var(--text-subtle); transform-origin: left center; }
 
 .card__actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-md); }
+/* The outcome takes the place of the buttons, which keep their room: no card below moves when one is decided. */
+.card__foot { display: grid; align-items: center; }
+.card__foot > * { grid-area: 1 / 1; }
 .card__outcome { margin: 0; font-weight: 600; }
 .card__outcome:empty { display: none; }
 
 /* A decided request stays a few seconds, inactive like a switched-off table row; its outcome stays readable. */
-.card--settled .card__actions, .card--settled .card__hold { display: none; }
+.card--settled :is(.card__actions, .card__hold, .card__more) { visibility: hidden; }
 /* A request that has waited long reminds: its card pulses in the colour of attention; without motion, it
    keeps that colour as a frame. */
 .card--remind { animation: remind 1.6s ease-in-out infinite; }
@@ -169,6 +172,24 @@ button { font: inherit; }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* More below than is in view, as in the lists. */
+.code--more { mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4rem), transparent); }
+/* Says so in words below the box; its room stays once the end was in view. */
+.card__more {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-sm);
+  min-height: 2.4rem;
+  padding: 0;
+  color: var(--link);
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.card__more--done { visibility: hidden; }
 /* A change: "Before" and "After", each above its text. */
 .change { display: flex; flex-direction: column; gap: var(--sp-xs); }
 .change + .change { margin-block-start: var(--sp-md); }

@@ -12,7 +12,9 @@
 // display says where (the hubs here only write down what they would open); Dependabot's pull requests of a
 // repository stand behind one line, which a press, Enter and Space open and close, and one of them opens;
 // a conflict and a draft are icons in front of the title; characters that hide or turn text are written out
-// wherever a session's data shows, and a command keeps its order. Isolated hubs with made-up tokens;
+// wherever a session's data shows, and a command keeps its order; a command longer than its box says that it
+// goes on, and Allow waits until its end was in view; a decided card keeps its place and its height, and a
+// tap on a card in the moment it moves up does nothing. Isolated hubs with made-up tokens;
 // sessions, requests and the plans' usage come as hook events, earlier decisions from the audit log, the
 // answers of GitHub and LibreHardwareMonitor are made up here, nothing goes online. Needs the display built
 // (npm run build) and Edge.
@@ -769,7 +771,7 @@ try {
         remind: node.classList.contains('card--remind'),
         animation: getComputedStyle(node).animationName,
         shadow: getComputedStyle(node).boxShadow,
-        allow: r && r.width > 0 ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null,
+        allow: r && allow.checkVisibility({ visibilityProperty: true }) ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null,
       };
     }`,
     );
@@ -962,6 +964,115 @@ try {
   check(oddShown.hidden === 0 && oddShown.written >= 8, `none is left in the page, titles, projects, questions and tooltips included (${oddShown.written} written out)`);
   await screenshot(browser, shots, 'hidden-characters');
   void oddCard.catch(() => '');
+
+  // ---------- a command longer than its box: Allow waits until its end was in view ----------
+  // What still waits goes first, so the next cards stand on top.
+  for (const p of few.hub.board.view().permissions) await hook(few.hub.port, few.token, p.sessionId, { hook_event_name: 'Stop' });
+  await until('the decided cards are gone', () => browser.evaluate<boolean>("document.querySelectorAll('.card').length === 0"));
+  await browser.evaluate("document.querySelector('#waiting-list').scrollTop = 0");
+  const ask = (session: string, command: string) =>
+    hook(few!.hub.port, few!.token, session, { hook_event_name: 'PermissionRequest', session_title: session, tool_name: 'Bash', tool_input: { command } });
+  interface CardState {
+    allow: Box;
+    seen: boolean;
+    off: string;
+    fades: boolean;
+    more: Box | null;
+    outcome: string;
+    top: number;
+    end: number;
+    box: Box;
+  }
+  const cardOf = (name: string) =>
+    browser.call<CardState | null>(
+      `(name) => {
+      const card = [...document.querySelectorAll('.card')].find((c) => c.querySelector('.card__name').textContent === name);
+      if (!card) return null;
+      const box = (node) => { const r = node.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+      const seen = (node) => node.checkVisibility({ visibilityProperty: true });
+      const code = card.querySelector('.code');
+      const allow = card.querySelector('[data-decision="allow"]');
+      const more = card.querySelector('.card__more');
+      return {
+        allow: box(allow),
+        seen: seen(allow),
+        off: [...card.querySelectorAll('[data-decision]')].filter((b) => b.disabled).map((b) => b.dataset.decision).join(),
+        fades: getComputedStyle(code).maskImage !== 'none',
+        more: seen(more) ? box(more) : null,
+        outcome: card.querySelector('.card__outcome').textContent,
+        top: code.scrollTop,
+        end: code.scrollHeight - code.clientHeight,
+        box: box(code),
+      };
+    }`,
+      name,
+    );
+  const tapOn = (b: Box) => tap(browser, (b.left + b.right) / 2, (b.top + b.bottom) / 2);
+  const long = ask('Long command', `npm test${'\n'.repeat(30)}npm run publish-all`);
+  let lengthy = await until('the long command shows', () => cardOf('Long command'));
+  await pause(800);
+  const startedAt = lengthy.allow.top;
+  check(lengthy.end > 100 && lengthy.fades && lengthy.more !== null && lengthy.off === 'allow', `a command longer than its box fades out, says that it goes on, and only Allow is off (${Math.round(lengthy.end)} px below, off: ${lengthy.off})`);
+  await screenshot(browser, shots, 'long-command');
+  await tapOn(lengthy.allow);
+  await pause(300);
+  check(few.hub.board.pendingCount() === 1, 'a tap on the Allow that is off does nothing');
+  await swipe(browser, 60)({ x: (lengthy.box.left + lengthy.box.right) / 2, y: (lengthy.box.top + lengthy.box.bottom) / 2 });
+  lengthy = await until('a finger scrolls the command', async () => {
+    const now = await cardOf('Long command');
+    return now && now.top > 0 ? now : null;
+  });
+  check(lengthy.off === 'allow', `a finger scrolls the command (${Math.round(lengthy.top)} px); before its end Allow stays off`);
+  let parts = 0;
+  while (lengthy.more && parts < 20) {
+    await tapOn(lengthy.more);
+    await pause(150);
+    lengthy = (await cardOf('Long command'))!;
+    parts++;
+  }
+  check(parts > 1 && lengthy.off === '' && !lengthy.fades && lengthy.top >= lengthy.end - 4, `taps on the line below show the rest part by part (${parts}); with its end in view Allow is on`);
+  check(Math.abs(lengthy.allow.top - startedAt) < 1, 'the buttons stayed in place');
+  await screenshot(browser, shots, 'long-command-read');
+  await tapOn(lengthy.allow);
+  check(behaviorOf(await answerOf(long, 'the tap on Allow')) === 'allow', 'and a tap on it allows');
+
+  // ---------- a card that ends keeps its place; one that moves up takes no tap in that moment ----------
+  await until('the allowed card is gone', async () => (await cardOf('Long command')) === null);
+  const upper = ask('Upper card', 'npm run upper');
+  await until('the upper card shows', () => cardOf('Upper card'));
+  const lower = ask('Lower card', 'npm run lower');
+  await until('the lower card shows', () => cardOf('Lower card'));
+  const lowerAt = (await cardOf('Lower card'))!.allow.top;
+  const upperAt = (await cardOf('Upper card'))!.allow.top;
+  // The moment the upper card goes, a finger comes down where its Allow was.
+  await browser.evaluate(`(() => {
+    const queue = document.querySelector('#queue');
+    const name = (card) => card?.querySelector('.card__name').textContent;
+    new MutationObserver((_, observer) => {
+      if (name(queue.firstElementChild) !== 'Lower card') return;
+      observer.disconnect();
+      const allow = queue.firstElementChild.querySelector('[data-decision="allow"]');
+      window.__pressed = { off: allow.disabled, top: allow.getBoundingClientRect().top };
+      allow.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      allow.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    }).observe(queue, { childList: true });
+  })()`);
+  await hook(few.hub.port, few.token, 'Upper card', { hook_event_name: 'Stop' });
+  const ended = await until('the upper card ends', async () => {
+    const now = await cardOf('Upper card');
+    return now?.outcome ? now : null;
+  });
+  check(!ended.seen && Math.abs((await cardOf('Lower card'))!.allow.top - lowerAt) < 1, `a card that ends says so in place of its buttons ("${ended.outcome}"), and the one below does not move`);
+  await screenshot(browser, shots, 'card-ended');
+  const pressed = await until('the ended card goes', () => browser.evaluate<{ off: boolean; top: number } | null>('window.__pressed ?? null'));
+  check(!pressed.off && Math.abs(pressed.top - upperAt) < 1, 'when it goes, the next Allow stands where its own was');
+  const tooSoon = await browser.evaluate<string>("document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent");
+  await pause(300);
+  check(few.hub.board.pendingCount() === 1 && tooSoon !== '', `a tap in that moment decides nothing, and the display says so ("${tooSoon}")`);
+  await pause(500);
+  await tapOn((await cardOf('Lower card'))!.allow);
+  check(behaviorOf(await answerOf(lower, 'the second tap')) === 'allow', 'the next tap allows');
+  void upper.catch(() => '');
 } finally {
   await edge?.close();
   await many.hub.close();
