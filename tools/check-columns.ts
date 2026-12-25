@@ -11,7 +11,8 @@
 // details, on a session waiting for an answer and on a pull request has the hub open it, once, and the
 // display says where (the hubs here only write down what they would open); Dependabot's pull requests of a
 // repository stand behind one line, which a press, Enter and Space open and close, and one of them opens;
-// a conflict and a draft are icons in front of the title. Isolated hubs with made-up tokens;
+// a conflict and a draft are icons in front of the title; characters that hide or turn text are written out
+// wherever a session's data shows, and a command keeps its order. Isolated hubs with made-up tokens;
 // sessions, requests and the plans' usage come as hook events, earlier decisions from the audit log, the
 // answers of GitHub and LibreHardwareMonitor are made up here, nothing goes online. Needs the display built
 // (npm run build) and Edge.
@@ -924,6 +925,43 @@ try {
   await until('the update is opened', async () => opened.length === 4);
   check(opened[3] === 'https://github.com/example/shop-api/pull/300', `a press on one of them opens it in the browser (${opened[3]})`);
   check((await updates())?.expanded === 'true', 'the line stays open');
+
+  // ---------- characters that hide or turn text are written out, wherever they come from ----------
+  const turned = '\u202eturned\u202c\u200b';
+  const odd = { session_title: `Title ${turned}`, cwd: `C:\\Projects\\odd ${turned}` };
+  await hook(few.hub.port, few.token, 'odd-02', { ...odd, hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: `Which ${turned}?` }] } });
+  const command = `echo \u05d0 \u05d1 c ${turned}`;
+  const oddCard = hook(few.hub.port, few.token, 'odd-01', {
+    ...odd,
+    hook_event_name: 'PermissionRequest',
+    tool_name: 'Bash',
+    tool_input: { command, description: `Says ${turned}`, [`key ${turned}`]: turned },
+  });
+  const oddShown = await until('the odd card shows', () =>
+    browser.call<{ code: string; label: string; ordered: boolean; hidden: number; written: number } | null>(`() => {
+      const pre = [...document.querySelectorAll('.card .code')].find((c) => c.textContent.startsWith('echo \u05d0'));
+      if (!pre) return null;
+      const lefts = [...pre.textContent.slice(0, 10)].map((_, i) => {
+        const range = document.createRange();
+        range.setStart(pre.firstChild, i);
+        range.setEnd(pre.firstChild, i + 1);
+        return range.getBoundingClientRect().left;
+      });
+      const all = [document.body.textContent, ...[...document.querySelectorAll('[title], [aria-label]')].flatMap((e) => [e.title, e.getAttribute('aria-label') ?? ''])].join(' ');
+      return {
+        code: pre.textContent,
+        label: pre.closest('.card').querySelector('.input__hidden')?.textContent ?? '',
+        ordered: lefts.every((left, i) => i === 0 || left > lefts[i - 1]),
+        hidden: (all.match(/[\u200b\u202a-\u202e]/g) ?? []).length,
+        written: (all.match(/‹U\\+202E›/g) ?? []).length,
+      };
+    }`),
+  );
+  check(oddShown.code === 'echo \u05d0 \u05d1 c ‹U+202E›turned‹U+202C›‹U+200B›' && oddShown.label !== '', `a command's hidden characters are written out, and a label says so ("${oddShown.label}")`);
+  check(oddShown.ordered, 'its characters stand in the order they were sent, also in a script written from right to left');
+  check(oddShown.hidden === 0 && oddShown.written >= 8, `none is left in the page, titles, projects, questions and tooltips included (${oddShown.written} written out)`);
+  await screenshot(browser, shots, 'hidden-characters');
+  void oddCard.catch(() => '');
 } finally {
   await edge?.close();
   await many.hub.close();

@@ -269,6 +269,13 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.12.2 – Hidden characters are written out ✅
+
+Done in 0.12.2 (see [CHANGELOG](CHANGELOG.md)): a command with characters that hide or reverse text could look
+like another one on its card. Found in the security review of stage 22.
+
+---
+
 ## 0.12.1 – Plans are answered in the app ✅
 
 Done in 0.12.1 (see [CHANGELOG](CHANGELOG.md)): **Allow** on a plan had no effect, found in the probe for

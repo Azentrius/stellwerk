@@ -10,6 +10,7 @@ import { entry, icon } from './dom.ts';
 import type { Texts } from './i18n.ts';
 import { recentDecisions } from './recent.ts';
 import { decisionState } from './states.ts';
+import { visible } from './visible.ts';
 import { clock } from './time.ts';
 
 /**
@@ -38,7 +39,7 @@ export function renderDecisions(
     ...decisions.map((d) => {
       const who = [d.title || d.project, d.tool].filter(Boolean).join(' · ');
       const item = entry('decision', d.what || d.tool, when(d.at, now, texts), who, decisionState(d.outcome, texts));
-      item.title = d.what;
+      item.title = visible(d.what);
       return item;
     }),
   );

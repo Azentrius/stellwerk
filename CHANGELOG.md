@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.2 – 2026-12-25
+
+A security fix: the display writes out characters that hide or turn text, so a card shows the command that
+will run.
+
+- **Hidden characters:** a command can hold characters that show nothing or reverse the text after them. The
+  card then looked harmless while something else was sent. They are now written out, such as ‹U+202E›, and the
+  card says so above the request. This goes for controls of the writing direction, characters of no width,
+  control characters and others that are blank, in requests as well as in titles, projects, questions, the
+  last decisions, pull requests and the calendar.
+- **Order:** commands, code and paths show character by character in the order they were sent, also with
+  letters written from right to left.
+- Emoji, line ends of Windows files and text in any script stay as they are.
+
 ## 0.12.1 – 2026-12-25
 
 Plans are answered in the app, like questions: **Allow** on the display did not approve them.

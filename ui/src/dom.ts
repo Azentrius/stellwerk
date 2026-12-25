@@ -1,16 +1,18 @@
-// Small DOM helpers. Text from hook data only ever goes in as text, never as HTML.
+// Small DOM helpers. Text from hook data only ever goes in as text, never as HTML, and with its hidden
+// characters written out (visible.ts).
 //
 // SPDX-License-Identifier: Apache-2.0
 
 import { ICONS, type IconName } from './icons.ts';
 import { splitCode, type Problem, type State } from './states.ts';
+import { visible } from './visible.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  if (text !== undefined) node.textContent = visible(text);
   return node;
 }
 
