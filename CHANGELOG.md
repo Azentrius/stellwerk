@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.3 – 2026-12-25
+
+Allow counts only for what you saw: a long command has to be read to its end, and a card that has only just
+moved takes no tap.
+
+- **Long commands:** a command or parameters longer than their box scrolled inside it, with nothing to say so,
+  and **Allow** could be pressed without the rest ever being in view. The box now fades out at the bottom, a
+  line below it says that it goes on (a tap shows the next part), and **Allow** is off until the end was in
+  view. **Deny** and **In the app** always work. Folded parts, such as a file's content, are as before.
+- **Decided cards keep their place:** a card that was decided or ran out of time moved below the open ones at
+  once, and the next card took its place just as a finger came down. It now stays where it is for its last
+  seconds, as high as before, with its outcome in place of the buttons.
+- **A moment's pause:** a card that has only just come or moved takes no tap for 0.6 seconds, also when the
+  display turns back to the first page or the last decisions fold. The display says so and asks for another
+  tap. The keyboard is not affected.
+
 ## 0.12.2 – 2026-12-25
 
 A security fix: the display writes out characters that hide or turn text, so a card shows the command that

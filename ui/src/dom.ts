@@ -22,6 +22,16 @@ export function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   return node as T;
 }
 
+/**
+ * A list's bottom fades out while more of it is below, so its last entry can be read in full at the end. At
+ * each render and as the list scrolls, not only with the next second. Returns whether more is below.
+ */
+export function fadeWhileMore(node: HTMLElement, className: string): boolean {
+  const more = node.scrollHeight - node.scrollTop - node.clientHeight > 4;
+  node.classList.toggle(className, more);
+  return more;
+}
+
 /** An icon of the design system, as large as the text next to it and in its colour. */
 export function icon(name: IconName, className = 'az-icon'): SVGSVGElement {
   const [viewBox, d] = ICONS[name];

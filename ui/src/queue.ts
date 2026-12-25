@@ -1,17 +1,22 @@
 // The cards in "waiting for you": one per permission request, the oldest on top. Cards are kept by id and
-// updated in place, so an opened fold stays open.
+// updated in place, so an opened fold stays open. Allow counts only for what the person saw: a command longer
+// than its box has to be read to its end first, and a card that has only just come under the finger takes no
+// tap.
 //
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Decision, PermissionView } from '../../src/shared/protocol.js';
 import { naming, providerName } from './naming.ts';
-import { el, icon } from './dom.ts';
+import { el, fadeWhileMore, icon } from './dom.ts';
 import type { Texts } from './i18n.ts';
 import { leadingRequest } from './leading.ts';
 import { reminds } from './due.ts';
 import { duration } from './time.ts';
 import { renderToolInput } from './tool-input.ts';
 import { visible } from './visible.ts';
+
+/** How long a card that came or moved takes no tap: a finger already on its way was meant for something else. */
+const STEADY_MS = 600;
 
 interface Card {
   view: PermissionView;
@@ -26,26 +31,49 @@ interface Card {
   appLabel: Text;
   /** A decision was sent and its answer is still out. */
   busy: boolean;
+  /** What stands open on the card in a box that scrolls (a command, parameters); folded parts say so themselves. */
+  code: HTMLElement | null;
+  /** Below that box while it holds more than fits: says so, and a tap shows the next part. */
+  more: HTMLButtonElement;
+  /** The end of that box was in view. */
+  read: boolean;
+  /** Until then it holds text that was not in view, and Allow waits. */
+  unread: boolean;
+  /** From when on the card takes taps, on the clock of the events (performance.now()). */
+  steadyAt: number;
 }
 
 export class QueueView {
   private readonly list: HTMLElement;
   private readonly texts: Texts;
   private readonly onDecide: (id: string, decision: Decision) => void;
+  /** A tap on a card that had only just come there: it did nothing, which the display says. */
+  private readonly onTooSoon: () => void;
   private readonly cards = new Map<string, Card>();
   private connected = false;
+  /** When the last press on a card began. */
+  private pressedAt = 0;
 
-  constructor(list: HTMLElement, texts: Texts, onDecide: (id: string, decision: Decision) => void) {
+  constructor(list: HTMLElement, texts: Texts, onDecide: (id: string, decision: Decision) => void, onTooSoon: () => void) {
     this.list = list;
     this.texts = texts;
     this.onDecide = onDecide;
+    this.onTooSoon = onTooSoon;
+    list.addEventListener('pointerdown', (event) => (this.pressedAt = event.timeStamp), { passive: true });
     list.addEventListener('click', (event) => this.onClick(event));
+    // Neither bubbles: a box scrolls, a fold opens.
+    for (const type of ['scroll', 'toggle']) list.addEventListener(type, (event) => this.onLook(event), { capture: true, passive: true });
   }
 
   /** Shows the requests; returns the ids of open requests that are new on the display. */
   update(permissions: PermissionView[], connected: boolean): string[] {
     this.connected = connected;
     const added: string[] = [];
+    this.changing(() => this.place(permissions, added));
+    return added;
+  }
+
+  private place(permissions: PermissionView[], added: string[]): void {
     const seen = new Set<string>();
     permissions.forEach((view, position) => {
       seen.add(view.id);
@@ -73,7 +101,22 @@ export class QueueView {
       card.allow.classList.toggle('az-btn--secondary', !filled);
     }
     this.list.hidden = permissions.length === 0;
-    return added;
+  }
+
+  /** Makes a change to the cards; one that came or whose buttons moved with it takes no tap for a moment. */
+  private changing(change: () => void): void {
+    const top = (card: Card) => card.allow.getBoundingClientRect().top;
+    const before = new Map([...this.cards.values()].map((card) => [card, top(card)]));
+    change();
+    const steadyAt = performance.now() + STEADY_MS;
+    for (const card of this.cards.values()) {
+      if (Math.abs(top(card) - (before.get(card) ?? Infinity)) >= 1) card.steadyAt = steadyAt;
+    }
+  }
+
+  /** The cards came under the finger from elsewhere: the page turned to them, or what lay over them went. */
+  moved(): void {
+    for (const card of this.cards.values()) card.steadyAt = performance.now() + STEADY_MS;
   }
 
   /** The decision was not taken (already decided elsewhere): the card can be used again. */
@@ -106,6 +149,37 @@ export class QueueView {
     }
   }
 
+  /**
+   * Looks which commands go on below their box: at each render, once the cards show (without a place on the
+   * page nothing has a height), and with time, as it depends on the fonts and the window too.
+   */
+  look(): void {
+    this.changing(() => {
+      for (const card of this.cards.values()) this.measure(card);
+    });
+  }
+
+  /** Whether the card's box holds more than was in view so far: then it says so, and Allow waits. */
+  private measure(card: Card): void {
+    for (const box of card.root.querySelectorAll<HTMLElement>('.code')) fadeWhileMore(box, 'code--more');
+    const { code, more } = card;
+    if (!code) return;
+    const long = code.scrollHeight - code.clientHeight > 4;
+    if (long && !code.classList.contains('code--more')) card.read = true;
+    card.unread = long && !card.read;
+    // For the keyboard. The line below keeps its room once the end was in view, so the buttons stay in place.
+    if (long) code.tabIndex = 0;
+    more.hidden = !long;
+    if (!card.unread && document.activeElement === more) code.focus({ preventScroll: true });
+    more.classList.toggle('card__more--done', !card.unread);
+    this.enable(card);
+  }
+
+  private enable(card: Card): void {
+    const off = card.view.outcome !== null || card.busy || !this.connected;
+    for (const button of card.buttons) button.disabled = off || (button === card.allow && card.unread);
+  }
+
   private createCard(view: PermissionView): Card {
     const t = this.texts;
     const root = el('article', 'az-card card');
@@ -120,7 +194,14 @@ export class QueueView {
     head.append(line);
     const projectLine = el('p', 'card__project');
     head.append(projectLine);
-    root.append(head, renderToolInput(view.tool, view.input, view.mcpServer, t));
+    const input = renderToolInput(view.tool, view.input, view.mcpServer, t);
+    const code = input.querySelector<HTMLElement>(':scope > .code');
+    const more = el('button', 'card__more');
+    more.type = 'button';
+    more.hidden = true;
+    more.append(icon('angle-down'), document.createTextNode(t.readOn));
+    code?.after(more);
+    root.append(head, input);
 
     const hold = el('div', 'card__hold');
     const bar = el('span', 'card__hold-bar');
@@ -145,8 +226,12 @@ export class QueueView {
     });
     actions.append(...buttons);
     const outcome = el('p', 'card__outcome');
-    root.append(actions, outcome);
-    return { view, root, wait, bar, outcome, buttons, allow: buttons[0]!, busy: false, project: projectLine, appLabel: buttons[2]!.lastChild as Text };
+    // In the same place, so a decided card is as high as before and those below it stay where they are.
+    const foot = el('div', 'card__foot');
+    foot.append(actions, outcome);
+    root.append(foot);
+    const appLabel = buttons[2]!.lastChild as Text;
+    return { view, root, wait, bar, outcome, buttons, allow: buttons[0]!, busy: false, project: projectLine, appLabel, code, more, read: false, unread: false, steadyAt: 0 };
   }
 
   private refresh(card: Card): void {
@@ -159,16 +244,35 @@ export class QueueView {
     card.root.classList.toggle('card--settled', settled);
     if (settled) card.root.classList.remove('card--remind');
     card.outcome.textContent = settled ? this.texts.outcome[card.view.outcome!] : '';
-    for (const button of card.buttons) button.disabled = settled || card.busy || !this.connected;
+    this.enable(card);
     if (settled && card.view.resolvedAt !== null) card.wait.textContent = duration(card.view.resolvedAt - card.view.receivedAt);
   }
 
+  private cardOf(target: EventTarget | null): Card | undefined {
+    const id = target instanceof Element ? target.closest<HTMLElement>('.card')?.dataset.id : undefined;
+    return id ? this.cards.get(id) : undefined;
+  }
+
+  private onLook(event: Event): void {
+    const card = this.cardOf(event.target);
+    if (card) this.measure(card);
+  }
+
   private onClick(event: MouseEvent): void {
-    const button = (event.target as Element).closest<HTMLButtonElement>('button[data-decision]');
-    if (!button || button.disabled) return;
-    const id = button.closest<HTMLElement>('.card')?.dataset.id;
-    const card = id ? this.cards.get(id) : undefined;
-    if (!card || card.view.outcome !== null) return;
+    const button = (event.target as Element).closest<HTMLButtonElement>('button');
+    const card = this.cardOf(button);
+    if (!button || button.disabled || !card || card.view.outcome !== null) return;
+    if (button === card.more) {
+      // The next part, with the lines under the fade once more on top.
+      const line = parseFloat(getComputedStyle(card.code!).lineHeight) || 0;
+      card.code!.scrollBy({ top: card.code!.clientHeight - 2 * line });
+      return;
+    }
+    if (!button.dataset.decision) return;
+    // A key presses the button that has the focus, wherever it is by now; a finger what is under it.
+    if (event.detail > 0 && this.pressedAt < card.steadyAt) return this.onTooSoon();
+    this.measure(card);
+    if (button.disabled) return;
     card.busy = true;
     this.refresh(card);
     this.onDecide(card.view.id, button.dataset.decision as Decision);

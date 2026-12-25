@@ -229,7 +229,8 @@ try {
   p = await restsOn('agents', 'a second request goes back to the agents');
   check(p.badge === '', 'a second request takes it back again; on the agents their tab carries no number');
 
-  // A page out of view takes no taps: Allow is in view and still works.
+  // A page out of view takes no taps: Allow is in view and still works, a moment after the page turned.
+  await pause(800);
   const allow = (await rect('.card [data-decision="allow"]'))!;
   await tap(browser, (allow.left + allow.right) / 2, (allow.top + allow.bottom) / 2);
   check(behaviorOf(await answerOf(first, 'the tap on Allow')) === 'allow', 'back on the agents a tap on Allow allows');

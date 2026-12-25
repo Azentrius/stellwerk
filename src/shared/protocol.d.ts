@@ -316,7 +316,7 @@ export interface StateMessage {
   /** The hub's clock when it sent the message. */
   now: number;
   sessions: SessionView[];
-  /** Open requests (oldest first), then the ones settled in the last few seconds. */
+  /** The open requests and the ones settled in the last few seconds, the oldest first. */
   permissions: PermissionView[];
   /** Open pull requests, most recently updated first; empty without a GitHub token. */
   pullRequests: PullRequestView[];

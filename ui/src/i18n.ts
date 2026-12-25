@@ -147,6 +147,8 @@ export interface Texts {
   contextUnknown: string;
   alreadyDecided: string;
   notOpen: string;
+  /** A tap on a card that had only just come or moved there. */
+  tooSoon: string;
   /** The button in a session's details that opens it in its app ("Claude", "Codex"). */
   openIn: (app: string) => string;
   /** A tap on a pull request opens it in the browser: its tooltip. */
@@ -173,6 +175,8 @@ export interface Texts {
   moreParameters: string;
   /** Above a request whose input has characters that show nothing or turn the text (visible.ts). */
   hiddenCharacters: string;
+  /** Below a command that is longer than its box, until its end was in view; a tap shows the next part. */
+  readOn: string;
   address: string;
   query: string;
   /** The pages one swipes between: the row of their tabs, each one's name (tooltip and screen readers), and how much waits on the first. */
@@ -390,6 +394,7 @@ const en: Texts = {
   contextUnknown: 'Context not known yet',
   alreadyDecided: 'Already decided.',
   notOpen: 'This request is no longer open.',
+  tooSoon: 'The card had only just moved there. Tap again.',
   openIn: (app) => `Open in ${app}`,
   openPull: 'Open in the browser',
   openMonitor: 'Open in Uptime Kuma',
@@ -409,6 +414,7 @@ const en: Texts = {
   parameters: 'Parameters',
   moreParameters: 'More parameters',
   hiddenCharacters: 'Contains hidden characters, written out here as ‹U+…›',
+  readOn: 'Goes on below. Read to the end to allow.',
   address: 'Address',
   query: 'Search',
   pages: { title: 'Pages', agents: 'Agents and approvals', calendar: 'Calendar and tasks', waiting: (n) => (n === 1 ? '1 waits for you' : `${n} wait for you`) },
@@ -626,6 +632,7 @@ const de: Texts = {
   contextUnknown: 'Kontext noch unbekannt',
   alreadyDecided: 'Bereits entschieden.',
   notOpen: 'Diese Anfrage ist nicht mehr offen.',
+  tooSoon: 'Die Karte war gerade erst dorthin gerückt. Tipp noch einmal.',
   openIn: (app) => `In ${app} öffnen`,
   openPull: 'Im Browser öffnen',
   openMonitor: 'In Uptime Kuma öffnen',
@@ -645,6 +652,7 @@ const de: Texts = {
   parameters: 'Parameter',
   moreParameters: 'Weitere Parameter',
   hiddenCharacters: 'Enthält versteckte Zeichen, hier ausgeschrieben als ‹U+…›',
+  readOn: 'Geht unten weiter. Zum Erlauben bis zum Ende lesen.',
   address: 'Adresse',
   query: 'Suche',
   pages: { title: 'Seiten', agents: 'Agenten und Freigaben', calendar: 'Kalender und Aufgaben', waiting: (n) => (n === 1 ? '1 wartet auf dich' : `${n} warten auf dich`) },
