@@ -44,7 +44,7 @@ Stellwerk has not.
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 22 – Questions and plans on the display | The largest gap to similar tools; begins with a probe and its own security review | medium |
+| 1 | 22 – Questions and plans on the display | The largest gap to similar tools; the probe is done, begins with its own security review | medium |
 | 2 | 12, the other parts – What each session is doing | Uses events the hub gets already, or gets the same way; touches no guardrail | small |
 | 3 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
 | 4 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
@@ -269,10 +269,17 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.12.1 – Plans are answered in the app ✅
+
+Done in 0.12.1 (see [CHANGELOG](CHANGELOG.md)): **Allow** on a plan had no effect, found in the probe for
+stage 22. Until that stage a plan goes straight back to the app, as a question does. Next: stage 22, which
+begins with its own security review.
+
+---
+
 ## 0.12.0 – What a session runs with, how its turn ended ✅
 
-Done in 0.12.0 (see [CHANGELOG](CHANGELOG.md)): parts 1 and 2 of stage 12. Next: stage 22, which begins with
-its probe and its own security review.
+Done in 0.12.0 (see [CHANGELOG](CHANGELOG.md)): parts 1 and 2 of stage 12.
 
 ---
 
@@ -659,25 +666,28 @@ in the app. A plan has no view of its own. Similar tools for the desktop answer 
 
 - **Answering a question.** The card shows every question of the request with its options; a tap picks
   one, or several where the agent allows it, and **Send** answers. Only the options the agent offers: an
-  answer in one's own words stays in the app, one tap away. Claude Code takes the answer from a
-  `PreToolUse` hook on `AskUserQuestion` (`permissionDecision: "allow"` with the `answers` in
-  `updatedInput`, since 2.1.85).
-- **Reading a plan.** A card for `ExitPlanMode` shows the plan as formatted text instead of raw data,
-  built from elements by the display's own code and never as HTML, with **Approve**, **Keep planning**
-  and **In the app**. Approving a plan approves no tool call.
+  answer in one's own words stays in the app, one tap away.
+- **Reading a plan.** A card for `ExitPlanMode` shows the plan as formatted text, built from elements by
+  the display's own code and never as HTML, with **Approve**, **Keep planning** and **In the app**. It says
+  in which permission mode the session goes on.
 - **Codex** keeps the hint and the tap that opens its app: no supported way to answer its questions from
   a hook is known.
 
-**The probe comes first.** `PreToolUse` runs before the tool, so the app may show its own question only
-after the hook has returned. If so, a held question would keep someone at the keyboard waiting, and the
-hold has to be short, or start only with a tap on the display. The probe also shows whether the desktop
-app takes the answer, what happens when both answer, whether a plan arrives as a permission request, and
-in which permission mode a session goes on after its plan was approved.
+**What the probe showed** (2026-12-25, Claude desktop app on Windows):
 
-**Security.** An `allow` from `PreToolUse` lets a tool run without asking. So the hook is registered for
-these tools only, the hub refuses to answer `allow` there for any other tool, and it sends only what a
-person tapped, checked against the options of that very request. Without an answer the hook returns empty
-and the app asks as before. Begins with its own security review.
+- The `PermissionRequest` hook that Stellwerk has already takes the answer: `allow` with `updatedInput`, the
+  questions with their `answers`, or the plan as it came. A bare `allow` leaves a plan open. No new hook is
+  needed.
+- The app shows its own question at the same time, so nobody at the keyboard waits. With `PreToolUse` it
+  would show only after the hook has returned; that way is dropped.
+- After an answer in the app the hook's connection stays open. Only `PostToolUse` tells, with another
+  input than the request, so the card has to be matched by the tool and not by its input.
+- A plan approved by the hook puts the session back into the mode it had before the plan. In a mode such as
+  auto, what follows then passes Stellwerk by. The app's own card sets the mode itself.
+
+**Security.** The hub sends only what a person tapped, checked against the options of that very request,
+and a plan only as it came. Without an answer the hook returns empty and the app asks as before. Begins
+with its own security review.
 
 ---
 

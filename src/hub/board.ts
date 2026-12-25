@@ -65,10 +65,11 @@ export function showsNotification(type: string): boolean {
 }
 
 /**
- * Tools that ask the user something rather than ask for permission. They arrive as PermissionRequest, but
- * allow or deny would not answer them, so they get no card: the session waits for the user in the app.
+ * Tools the user answers in the app, and what the session then waits for. They arrive as PermissionRequest,
+ * but a bare allow does not answer them: Claude Code wants the answers, or the plan, back as `updatedInput`
+ * and otherwise goes on waiting. So they get no card.
  */
-export const QUESTION_TOOLS: ReadonlySet<string> = new Set(['AskUserQuestion']);
+export const ANSWERED_IN_APP: Readonly<Record<string, 'question' | 'plan'>> = { AskUserQuestion: 'question', ExitPlanMode: 'plan' };
 
 /**
  * Tools that ask the user something and return at once (Codex' question card): after their PostToolUse
@@ -298,6 +299,8 @@ export class Board {
         const type = event.notification_type ?? '';
         // permission_prompt comes a few seconds after every request; while the display holds it, nothing changes.
         if (type === 'permission_prompt' && this.pendingOf(session.id).length > 0) return [];
+        // It comes after a question and a plan as well, and says less than what is known.
+        if (type === 'permission_prompt' && session.base === 'waiting' && (session.waitingFor === 'question' || session.waitingFor === 'plan')) return [];
         const reason = WAITING_NOTIFICATIONS[type];
         if (reason) waitFor(session, reason, now);
         return [];
@@ -350,9 +353,9 @@ export class Board {
     return permission;
   }
 
-  /** A question to the user (see QUESTION_TOOLS): no card, the session waits for the answer in the app. */
+  /** A question or a plan (see ANSWERED_IN_APP): no card, the session waits for the answer in the app. */
   askUser(event: PermissionRequestEvent, now: number, provider: Provider = 'claude'): void {
-    waitFor(this.touch(event, now, provider), 'question', now, firstQuestion(event.tool_input));
+    waitFor(this.touch(event, now, provider), ANSWERED_IN_APP[event.tool_name] ?? 'question', now, firstQuestion(event.tool_input));
   }
 
   /** A name from elsewhere than the session's events (a transcript, Codex' session index); true when it changed. */

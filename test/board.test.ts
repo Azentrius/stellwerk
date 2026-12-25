@@ -309,6 +309,27 @@ describe('what a waiting session waits for', () => {
     assert.deepEqual([waiting(board).waitingFor, board.view().sessions[0]?.question], ['question', null]);
   });
 
+  test('a plan waits for its answer in the app, until it was given there', () => {
+    const board = new Board();
+    board.askUser(request({ plan: '# Plan', planFilePath: 'C:\\p.md' }, { tool_name: 'ExitPlanMode' }), 1);
+    assert.deepEqual(waiting(board), { status: 'waiting', waitingFor: 'plan', waitingSince: 1 });
+    // The app sends another input after the approval than with the request.
+    board.apply(event('PostToolUse', { tool_name: 'ExitPlanMode', tool_input: { _targetMode: 'auto' } }), 2);
+    assert.deepEqual(waiting(board), { status: 'working', waitingFor: null, waitingSince: null });
+  });
+
+  test("the app's general notice some seconds later replaces neither a question nor a plan", () => {
+    const asked = new Board();
+    asked.askUser(request({ questions: [{ question: 'Which branch?' }] }, { tool_name: 'AskUserQuestion' }), 1);
+    asked.apply(event('Notification', { notification_type: 'permission_prompt' }), 6001);
+    assert.deepEqual(waiting(asked), { status: 'waiting', waitingFor: 'question', waitingSince: 1 });
+    assert.equal(asked.view().sessions[0]!.question, 'Which branch?');
+    const planned = new Board();
+    planned.askUser(request({ plan: '# Plan' }, { tool_name: 'ExitPlanMode' }), 1);
+    planned.apply(event('Notification', { notification_type: 'permission_prompt' }), 6001);
+    assert.deepEqual(waiting(planned), { status: 'waiting', waitingFor: 'plan', waitingSince: 1 });
+  });
+
   test('mere idleness does not replace a question', () => {
     const board = new Board();
     board.askUser(request({ questions: [] }, { tool_name: 'AskUserQuestion' }), 1);

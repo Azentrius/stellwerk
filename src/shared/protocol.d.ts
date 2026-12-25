@@ -9,10 +9,10 @@
 export type SessionStatus = 'permission' | 'waiting' | 'working' | 'done' | 'unknown' | 'ended';
 
 /**
- * What a waiting session waits for: an answer to a question, some input, a permission whose card is open
- * in the app, or only the next prompt.
+ * What a waiting session waits for: an answer to a question, the approval of a plan, some input, a
+ * permission whose card is open in the app, or only the next prompt.
  */
-export type WaitingFor = 'question' | 'input' | 'permission' | 'idle';
+export type WaitingFor = 'question' | 'plan' | 'input' | 'permission' | 'idle';
 
 /** Whose agent a session is: Claude Code (the Claude app or CLI) or Codex (the Codex app). */
 export type Provider = 'claude' | 'codex';
