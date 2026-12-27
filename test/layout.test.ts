@@ -36,7 +36,8 @@ test('the status column: the clock, the tabs, then one area with hints, monitors
 });
 
 test('the page has one main heading: the name in the signature', () => {
-  assert.deepEqual([...page.matchAll(/<h1[^>]*>(.*?)<\/h1>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, '')), ['Stellwerk {{version}}']);
+  assert.equal(page.split('<h1').length - 1, 1);
+  assert.ok(page.includes('<h1 class="az-signature__meta"><span>Stellwerk {{version}}</span></h1>'));
 });
 
 function inThisOrder(ids: string[]): void {
