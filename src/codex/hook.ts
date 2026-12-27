@@ -5,14 +5,24 @@
 // Codex never waits on it longer than it must: without a hub, a token or an answer in time it ends at once,
 // prints nothing and exits 0, and Codex goes on as without Stellwerk. It never prints the token.
 //
+// Codex runs a hook only once it was allowed there, and asks again when its command changes. So this file
+// is copied to a place that stays the same from version to version (codexForwarderFile in config.ts) and
+// runs there alone: it imports nothing but Node's own modules, and what it needs from config.ts and
+// token.ts is repeated here (test/codex.test.ts compares them).
+//
 // SPDX-License-Identifier: Apache-2.0
 
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CODEX_HOOK_PATH, HOST, defaultPaths, loadConfig } from '../config.ts';
-import { readToken } from '../token.ts';
 
+/** As in config.ts: the hub's address and its endpoint for Codex. */
+const HOST = '127.0.0.1';
+const CODEX_HOOK_PATH = '/hooks/codex';
+/** As in token.ts: the hook token. */
+const TOKEN = /^[0-9a-f]{64}$/;
 /** Larger events are not passed on (the hub takes at most 1 MB). */
 const MAX_INPUT = 1024 * 1024;
 /** Status events: the hub answers at once. */
@@ -57,6 +67,34 @@ export function timeoutFor(input: string, holdSeconds: number): number {
   return /"hook_event_name"\s*:\s*"PermissionRequest"/.test(input) ? holdSeconds * 1000 + ANSWER_MARGIN_MS : STATUS_TIMEOUT_MS;
 }
 
+export interface ForwarderSettings {
+  token: string;
+  port: number;
+  holdSeconds: number;
+}
+
+/**
+ * The token, the port and the hold time, from the files config.ts names; null without a token. Only these
+ * two values of config.json count here. One the hub would not start with throws, and there is no answer.
+ */
+export function forwarderSettings(env: NodeJS.ProcessEnv = process.env): ForwarderSettings | null {
+  const home = os.homedir();
+  const tokenFile = path.join(env.LOCALAPPDATA ?? path.join(home, '.local', 'state'), 'stellwerk', 'token');
+  const configFile = path.join(env.APPDATA ?? path.join(home, '.config'), 'stellwerk', 'config.json');
+  if (!fs.existsSync(tokenFile)) return null;
+  const token = fs.readFileSync(tokenFile, 'utf8').trim();
+  if (!TOKEN.test(token)) return null;
+  const text = fs.existsSync(configFile) ? fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, '') : '';
+  const config = (text.trim() === '' ? {} : JSON.parse(text)) as Record<string, unknown>;
+  return { token, port: wholeNumber(config.port, 1024, 65535, 4780), holdSeconds: wholeNumber(config.codexHoldSeconds, 10, 35, 30) };
+}
+
+function wholeNumber(value: unknown, min: number, max: number, otherwise: number): number {
+  if (value === undefined) return otherwise;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw new Error('out of range');
+  return value;
+}
+
 async function readStdin(): Promise<string | null> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -72,11 +110,10 @@ async function main(): Promise<void> {
   try {
     const input = await readStdin();
     if (input === null || input.trim() === '') return;
-    const paths = defaultPaths();
-    const token = readToken(paths.tokenFile);
-    if (!token) return;
-    const config = loadConfig(paths.configFile);
-    const answer = await forwardEvent(input, { port: config.port, token, timeoutMs: timeoutFor(input, config.codexHoldSeconds) });
+    const settings = forwarderSettings();
+    if (!settings) return;
+    const { port, token, holdSeconds } = settings;
+    const answer = await forwardEvent(input, { port, token, timeoutMs: timeoutFor(input, holdSeconds) });
     if (answer) process.stdout.write(answer);
   } catch {
     // Anything wrong: no answer, and Codex goes on by itself.

@@ -106,10 +106,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.13.0.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.13.0.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.13.0.zip -DestinationPath .
-cd stellwerk-0.13.0
+(Get-FileHash stellwerk-0.13.1.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.13.1.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.13.1.zip -DestinationPath .
+cd stellwerk-0.13.1
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -163,16 +163,17 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.13.0.zip
+stellwerk update stellwerk-0.13.1.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
 (`%LOCALAPPDATA%\stellwerk\releases\stellwerk-VERSION`), runs `npm ci --omit=dev` there and points the
-two logon tasks at it. Then it moves Codex' hooks to the new forwarder, if they run Stellwerk's (allow
-them again in the Codex app), starts the hub again from the new version, and removes the previous
-releases; `--keep-previous` keeps them. It lists all of this before it asks. On its screen the display
-loads the new page by itself. Stellwerk downloads nothing itself. Settings, token and keys stay where
-they are.
+two logon tasks at it. Then it renews the forwarder of Codex' hooks, if they run Stellwerk's, starts the
+hub again from the new version, and removes the previous releases; `--keep-previous` keeps them. It lists
+all of this before it asks. On its screen the display loads the new page by itself. Stellwerk downloads
+nothing itself. Settings, token and keys stay where they are, and so do Codex' hooks: since 0.13.1 they
+need no new permission in Codex after an update. Only when a version changes the hooks themselves, the
+update says so at its end.
 
 The display stays on the screen its task uses now; give `--screen <number>` (as `autostart install`
 lists them) to move it, or when that screen is gone or its task names no full placement (position and
@@ -188,7 +189,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.13.0"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.13.1"
 npm link
 ```
 
@@ -436,9 +437,15 @@ stellwerk codex install
 ```
 
 It shows what it adds to `%USERPROFILE%\.codex\hooks.json` and asks first: for each Codex event a
-command hook that runs Stellwerk's forwarder (`node …\dist\codex\hook.js`). Then restart the Codex app
-and allow the new hooks: the hook symbol in its input field opens "Review hooks". Codex runs hooks only
-after that, and again after any change to them.
+command hook that runs Stellwerk's forwarder (`node %LOCALAPPDATA%\stellwerk\codex\hook.mjs`, with the
+folder written out). Then restart the Codex app and allow the new hooks: the hook symbol in its input
+field opens "Review hooks"; in Codex' command line it is `/hooks`. Codex runs hooks only after that, and
+says nothing about those it leaves out. If no Codex session shows up on the display, look there first:
+`stellwerk status` cannot see what was allowed in Codex.
+
+You allow the hooks once. The forwarder lies in the same place in every version, and an update replaces
+only that file. So Codex does not ask again when the forwarder changes: what an update puts there is
+covered by the check of the release against `SHA256SUMS`.
 
 How Codex differs:
 
@@ -469,7 +476,9 @@ the third button of their cards says **In the terminal**. With Codex' default ap
 command the sandbox blocks (a download, say) simply fails without asking; started with
 `codex -a on-request`, Codex asks, and the request comes to the display.
 
-`stellwerk codex uninstall` removes exactly these hooks.
+`stellwerk codex uninstall` removes exactly these hooks and the forwarder. Versions before 0.13.1 kept the
+forwarder in their own folder and do not know its place: before you run `stellwerk codex install` of such a
+version, run `stellwerk codex uninstall` with this one, or each event comes twice.
 
 ## Plan usage
 
@@ -615,6 +624,7 @@ Restart the hub after a change.
 | `%LOCALAPPDATA%\stellwerk\sessions.json` | The sessions on the display (id, folder, title, project, context, last activity), for the display after a restart |
 | `%LOCALAPPDATA%\stellwerk\uptime-kuma.json` | Since when monitors of Uptime Kuma fail (ids and times only), for the display after a restart |
 | `%LOCALAPPDATA%\stellwerk\hardware.json` | The version of LibreHardwareMonitor `hardware install` set up, to say when a newer one is due |
+| `%LOCALAPPDATA%\stellwerk\codex\hook.mjs` | The forwarder Codex' hooks run, if set up; the same place in every version |
 | `%LOCALAPPDATA%\stellwerk\releases\` | The releases set up by `stellwerk update`, one folder `stellwerk-X.Y.Z` each |
 | Tasks `Stellwerk hub`, `Stellwerk display` | Start with Windows, in the Task Scheduler |
 | `%USERPROFILE%\.claude\settings.json` | Claude Code's settings with the hooks; backups next to it as `settings.json.stellwerk-….bak` |

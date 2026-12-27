@@ -1,11 +1,14 @@
 // Stellwerk's entries in Codex' hooks (%USERPROFILE%\.codex\hooks.json): adding them, removing exactly
 // them, and showing the difference first. Codex' hooks are commands, so each runs Stellwerk's forwarder
-// (dist/codex/hook.js), which passes the event to the hub. The Codex app runs new or changed hooks only
-// after they were allowed in it.
+// (codex/hook.ts), which passes the event to the hub. Codex runs new or changed hooks only after they were
+// allowed there, and says nothing about those it leaves out. So the forwarder lies in the same place in
+// every version, and hooks that are right already are left exactly as they are.
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { CODEX_PERMISSION_TIMEOUT_S } from '../config.ts';
 
 type Settings = Record<string, unknown>;
@@ -17,8 +20,8 @@ const STATUS_TIMEOUT_S = 5;
 /** SessionEnd and Interrupt allow at most 3 s. */
 const END_TIMEOUT_S = 3;
 
-/** Stellwerk's forwarder in any folder, so a moved installation is still found when uninstalling. */
-const FORWARDER = /[\\/]dist[\\/]codex[\\/]hook\.js"?\s*$/;
+/** Stellwerk's forwarder: at its place, or in the folder of a version before 0.13.1, wherever that was. */
+const FORWARDER = /[\\/](?:stellwerk[\\/]codex[\\/]hook\.mjs|dist[\\/]codex[\\/]hook\.js)"?\s*$/;
 
 export function codexHooksFile(codexHome: string): string {
   return path.join(codexHome, CODEX_HOOKS_FILE);
@@ -80,8 +83,23 @@ export function withoutStellwerkCodexHooks(settings: Settings): Settings {
   return next;
 }
 
-/** The hooks with Stellwerk's (replacing earlier ones), everything else unchanged. */
+/** Whether Stellwerk's hooks in there are exactly those `script` needs, none missing and none besides. */
+function hasStellwerkCodexHooks(settings: Settings, script: string): boolean {
+  const hooks = settings.hooks;
+  if (typeof hooks !== 'object' || hooks === null || Array.isArray(hooks)) return false;
+  const wanted = stellwerkCodexHooks(script);
+  const own = Object.entries(hooks as Record<string, unknown>)
+    .map(([event, groups]) => [event, (Array.isArray(groups) ? (groups as HookGroup[]) : []).filter((g) => Array.isArray(g?.hooks) && g.hooks.some(isStellwerkCodexHandler))] as const)
+    .filter(([, groups]) => groups.length > 0);
+  return own.length === Object.keys(wanted).length && own.every(([event, groups]) => isDeepStrictEqual(groups, wanted[event]));
+}
+
+/**
+ * The hooks with Stellwerk's (replacing earlier ones), everything else unchanged. Those that are right
+ * already keep their place: Codex remembers what was allowed by the place in the list too.
+ */
 export function withStellwerkCodexHooks(settings: Settings, script: string): Settings {
+  if (hasStellwerkCodexHooks(settings, script)) return structuredClone(settings);
   const next = withoutStellwerkCodexHooks(settings);
   const hooks = (typeof next.hooks === 'object' && next.hooks !== null ? next.hooks : {}) as Record<string, unknown>;
   for (const [event, groups] of Object.entries(stellwerkCodexHooks(script))) {
@@ -101,4 +119,32 @@ export function stellwerkCodexCommands(settings: Settings): string[] {
     .flatMap((group) => (Array.isArray(group?.hooks) ? group.hooks : []))
     .filter(isStellwerkCodexHandler)
     .map((handler) => (handler as { command: string }).command);
+}
+
+/** The forwarder at its place: the one of `source`, another one, or none. */
+export function forwarderState(file: string, source: string): 'same' | 'other' | 'missing' {
+  if (!fs.existsSync(file)) return 'missing';
+  return fs.readFileSync(file).equals(fs.readFileSync(source)) ? 'same' : 'other';
+}
+
+/** Copies the forwarder to its place, whole or not at all: Codex may run it at any moment. */
+export function writeForwarder(file: string, source: string): void {
+  const fresh = `${file}.new`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.writeFileSync(fresh, fs.readFileSync(source));
+    fs.renameSync(fresh, file);
+  } catch (err) {
+    fs.rmSync(fresh, { force: true });
+    throw err;
+  }
+}
+
+/** Removes the forwarder, and its folder when nothing else is in it. False when there was none. */
+export function removeForwarder(file: string): boolean {
+  if (!fs.existsSync(file)) return false;
+  fs.rmSync(file);
+  const dir = path.dirname(file);
+  if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+  return true;
 }

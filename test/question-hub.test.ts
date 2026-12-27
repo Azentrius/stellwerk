@@ -160,6 +160,13 @@ const auditLines = (file: string) =>
     ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>)
     : [];
 
+/** The audit log once it has that many lines: the hub tells the display first and writes right after. */
+async function auditedLines(file: string, count: number): Promise<Array<Record<string, unknown>>> {
+  const until = Date.now() + 2000;
+  while (auditLines(file).length < count && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 20));
+  return auditLines(file);
+}
+
 describe('a question answered on the display', () => {
   test('goes back as the questions with the labels picked, and counts once the tool ran with them', async () => {
     const { port, auditFile } = await startTestHub();
@@ -181,7 +188,7 @@ describe('a question answered on the display', () => {
     assert.deepEqual((await screen.outcome(card.id, 'answer-sent')).choices, [[1], [2, 0]]);
     await post(port, HOOK_PATH, ran([COLOR, PARTS], answers)).reply;
     await screen.outcome(card.id, 'answered');
-    const lines = auditLines(auditFile);
+    const lines = await auditedLines(auditFile, 2);
     assert.deepEqual(lines.map((l) => [l.result, l.answers]), [['answer-sent', answers], ['answered', answers]]);
     assert.equal((await screen.state((s) => s.decisions?.[0]?.outcome === 'answered')).decisions.length, 1, 'one line in the last decisions');
     screen.close();
@@ -218,7 +225,7 @@ describe('a question answered on the display', () => {
     screen.send({ type: 'answer', id, choices: [[0]] });
     await own.reply;
     await screen.outcome(id, 'answer-unconfirmed');
-    assert.deepEqual(auditLines(auditFile).map((l) => l.result), ['answer-sent', 'answer-unconfirmed']);
+    assert.deepEqual((await auditedLines(auditFile, 2)).map((l) => l.result), ['answer-sent', 'answer-unconfirmed']);
     screen.close();
   });
 
@@ -288,7 +295,7 @@ describe('a question that ends another way', () => {
     await post(port, HOOK_PATH, ran([COLOR], { 'Which colour?': 'My own words' })).reply;
     await screen.outcome(id, 'decided-in-app');
     assert.deepEqual(await own.reply, EMPTY);
-    assert.deepEqual(auditLines(auditFile).map((l) => [l.result, l.answers]), [['decided-in-app', undefined]]);
+    assert.deepEqual((await auditedLines(auditFile, 1)).map((l) => [l.result, l.answers]), [['decided-in-app', undefined]]);
     screen.close();
   });
 

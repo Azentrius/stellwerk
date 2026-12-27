@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { DISPLAY_TASK, HUB_TASK } from '../src/setup/autostart.ts';
 import { HARDWARE_TASK } from '../src/setup/hardware.ts';
 import { stellwerkHooks } from '../src/setup/claude-settings.ts';
+import { stellwerkCodexHooks } from '../src/setup/codex-settings.ts';
 import type { Call, FakeWindows } from './support/fake-windows.ts';
 
 const CLI = path.join(import.meta.dirname, '..', 'src', 'cli.ts');
@@ -22,15 +23,15 @@ const FAKE = pathToFileURL(path.join(import.meta.dirname, 'support', 'fake-windo
 
 /** Runs `stellwerk <command>` against the made-up Windows; what it printed, its status and the task actions. */
 async function control(
-  command: 'start' | 'stop' | 'restart' | 'status' | 'setup' | 'teardown',
+  command: 'start' | 'stop' | 'restart' | 'status' | 'setup' | 'teardown' | 'codex',
   windows: {
     tasks: string[] | Record<string, string>;
     hub?: FakeWindows['hub'];
     hardwareMonitor?: boolean;
     display?: FakeWindows['display'];
     userEnv?: Record<string, string>;
-    /** Files to write first, by their path below the test's folder. */
-    files?: Record<string, string>;
+    /** Files to write first, by their path below the test's folder (a function gets that folder). */
+    files?: Record<string, string | ((dir: string) => string)>;
     screens?: FakeWindows['screens'];
     elevated?: boolean;
     /** Files to read afterwards, by their path below the test's folder (null: gone). */
@@ -55,7 +56,7 @@ async function control(
     fs.writeFileSync(path.join(roaming, 'stellwerk', 'config.json'), JSON.stringify({ hardwareMonitor: windows.hardwareMonitor ?? false }));
     for (const [file, text] of Object.entries(windows.files ?? {})) {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-      fs.writeFileSync(path.join(dir, file), text);
+      fs.writeFileSync(path.join(dir, file), typeof text === 'string' ? text : text(dir));
     }
     const result = await new Promise<{ status: number | null; output: string }>((resolve, reject) => {
       const child = spawn(process.execPath, ['--import', FAKE, CLI, command, ...extra], {
@@ -156,15 +157,24 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     const own = { matcher: 'AskUserQuestion', hooks: [{ type: 'http', url: 'http://127.0.0.1:4780/hooks/claude-code/question', headers }] };
     return JSON.stringify({ hooks: Object.fromEntries(events.map((event) => [event, event === 'PermissionRequest' && questions ? [group, own] : [group]])) });
   };
-  const codexHooks = (version: string) =>
-    JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `node C:\\Users\\dev\\AppData\\Local\\stellwerk\\releases\\stellwerk-${version}\\dist\\codex\\hook.js` }] }] } });
-  const everything = (versions: { log: string; task: string; codex: string }, header = true) => ({
+  /** The forwarder of this version, as the build made it. */
+  const built = () => fs.readFileSync(path.join(import.meta.dirname, '..', 'dist', 'codex', 'hook.js'), 'utf8');
+  /** The forwarder's place below the test's folder. */
+  const FORWARDER = 'local/stellwerk/codex/hook.mjs';
+  const inPlace = (dir: string) => path.join(dir, ...FORWARDER.split('/'));
+  /** Codex' hooks as this version sets them up, or as a version before 0.13.1 did, in its own folder. */
+  const codexHooks = (version: string | null) => (dir: string) =>
+    JSON.stringify({ hooks: stellwerkCodexHooks(version === null ? inPlace(dir) : `C:\\Users\\dev\\AppData\\Local\\stellwerk\\releases\\stellwerk-${version}\\dist\\codex\\hook.js`) });
+  /** `codex`: the version whose forwarder lies at its place, or whose own folder the hooks still name. */
+  const everything = (versions: { log: string; task: string; codex: string; codexInFolder?: boolean }, header = true) => ({
     tasks: { [HUB_TASK]: release(versions.task), [DISPLAY_TASK]: '<Task/>' },
     userEnv: { STELLWERK_TOKEN: 'a'.repeat(64) },
     files: {
       'local/stellwerk/hub.log': hubLog(versions.log),
       'home/.claude/settings.json': claudeHooks(header),
-      'codex/hooks.json': codexHooks(versions.codex),
+      'codex/hooks.json': codexHooks(versions.codexInFolder ? versions.codex : null),
+      [`local/stellwerk/releases/stellwerk-${versions.task}/dist/codex/hook.js`]: `// the forwarder of ${versions.task}`,
+      ...(versions.codexInFolder ? {} : { [FORWARDER]: `// the forwarder of ${versions.codex}` }),
     },
   });
 
@@ -176,21 +186,94 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.match(outcome.output, /ok {2}Display: open/);
     assert.match(outcome.output, /ok {2}Claude Code: 13 hooks, with the app's session id/);
     assert.match(outcome.output, /ok {2}Claude Code: STELLWERK_TOKEN is set/);
-    assert.match(outcome.output, /ok {2}Codex: 1 hooks run the forwarder of 9\.9\.9/);
+    assert.match(outcome.output, /ok {2}Codex: 9 hooks run .*[\\/]stellwerk[\\/]codex[\\/]hook\.mjs\. Whether they are allowed only Codex tells \(\/hooks\)/);
     assert.match(outcome.output, /All is well\./);
     assert.deepEqual(outcome.actions, [], 'it changes nothing');
     assert.doesNotMatch(outcome.output, /a{64}/, 'never the token');
   });
 
   test('status: an old hub, old Codex hooks and hooks without the app id each say what to do, and it ends with 1', async () => {
-    const outcome = await control('status', { ...everything({ log: '9.9.8', task: '9.9.9', codex: '9.9.8' }, false), display: { running: false } });
+    const outcome = await control('status', { ...everything({ log: '9.9.8', task: '9.9.9', codex: '9.9.8', codexInFolder: true }, false), display: { running: false } });
     assert.equal(outcome.status, 1, outcome.output);
     assert.match(outcome.output, /!! {2}The hub runs 9\.9\.8, its task starts 9\.9\.9: stellwerk restart/);
-    assert.match(outcome.output, /!! {2}Codex: the hooks run the forwarder of 9\.9\.8, the hub's task starts 9\.9\.9\. Run stellwerk codex install from 9\.9\.9/);
+    assert.match(outcome.output, /!! {2}Codex: the hooks run the forwarder of 9\.9\.8, not .*hook\.mjs\. Run stellwerk codex install\n/);
     assert.match(outcome.output, /!! {2}Claude Code: hooks without the app's session id\. Run stellwerk hooks install/);
     assert.match(outcome.output, /!! {2}Display: closed \(task running\)\. Open it: stellwerk start/);
     assert.match(outcome.output, /4 things need doing/);
     assert.deepEqual(outcome.actions, []);
+  });
+
+  test("status: a forwarder that is missing, or not the one of the hub's version, is named with what to do", async () => {
+    const setup = everything({ log: '9.9.9', task: '9.9.9', codex: '9.9.8' });
+    const other = await control('status', setup);
+    assert.equal(other.status, 1, other.output);
+    assert.match(other.output, /!! {2}Codex: .*hook\.mjs is not the forwarder of 9\.9\.9\. Run stellwerk codex install from 9\.9\.9/);
+    const { [FORWARDER]: _, ...files } = setup.files as Record<string, string | ((dir: string) => string)>;
+    const missing = await control('status', { ...setup, files });
+    assert.equal(missing.status, 1, missing.output);
+    assert.match(missing.output, /!! {2}Codex: the hooks run .*hook\.mjs, which is not there\. Run stellwerk codex install from 9\.9\.9/);
+    // Back on an older version, whose own command would add its hooks to these: this one's forwarder is right.
+    const back = everything({ log: '0.13.0', task: '0.13.0', codex: '0.13.0' });
+    const older = await control('status', { ...back, files: { ...back.files, [FORWARDER]: built() } });
+    assert.equal(older.status, 0, older.output);
+    assert.match(older.output, /ok {2}Codex: 9 hooks run/);
+    const behind = await control('status', back);
+    assert.match(behind.output, /!! {2}Codex: .*hook\.mjs is not the forwarder of \d+\.\d+\.\d+\. Run stellwerk codex install\n/);
+  });
+
+  // ---------- stellwerk codex ----------
+
+  const foreign = { hooks: [{ type: 'command', command: 'notify-me.exe', timeout: 5 }] };
+
+  test('codex install puts the forwarder at its place and sets the hooks up; again, there is nothing to change', async () => {
+    const read = ['codex/hooks.json', FORWARDER];
+    let dir = '';
+    const before = (d: string) => {
+      dir = d;
+      return JSON.stringify({ hooks: { ...(JSON.parse(codexHooks('9.9.8')(d)) as { hooks: object }).hooks, PreToolUse: [foreign] } });
+    };
+    const first = await control('codex', { tasks: [], files: { 'codex/hooks.json': before }, read }, 'install', '--yes');
+    assert.equal(first.status, 0, first.output);
+    assert.equal(first.files[FORWARDER], built());
+    const { hooks } = JSON.parse(first.files['codex/hooks.json']!) as { hooks: Record<string, unknown> };
+    assert.deepEqual(hooks, { PreToolUse: [foreign], ...stellwerkCodexHooks(inPlace(dir)) });
+    assert.match(first.output, /The forwarder Codex' hooks run is written, from Stellwerk \d/);
+    assert.match(first.output, /Restart the Codex app and allow the new hooks there/);
+
+    const again = await control('codex', { tasks: [], files: { 'codex/hooks.json': codexHooks(null), [FORWARDER]: built() }, read }, 'install', '--yes');
+    assert.equal(again.status, 0, again.output);
+    assert.match(again.output, /^Nothing to change\.$/m);
+  });
+
+  test('codex install from another version replaces only the forwarder: nothing is to be allowed again', async () => {
+    let written = '';
+    const hooks = (d: string) => (written = `${JSON.stringify(JSON.parse(codexHooks(null)(d)), null, 4)}\r\n`);
+    const outcome = await control('codex', { tasks: [], files: { 'codex/hooks.json': hooks, [FORWARDER]: '// an older one' }, read: ['codex/hooks.json', FORWARDER] }, 'install', '--yes');
+    assert.equal(outcome.status, 0, outcome.output);
+    assert.equal(outcome.files[FORWARDER], built());
+    assert.equal(outcome.files['codex/hooks.json'], written, 'the same to the byte');
+    assert.match(outcome.output, /The forwarder Codex' hooks run is replaced by the one of Stellwerk \d/);
+    assert.match(outcome.output, /Codex' hooks stay as they are, so there is nothing to allow again\./);
+    assert.doesNotMatch(outcome.output, /Restart the Codex app|Backup/);
+  });
+
+  test("codex uninstall removes its hooks and the forwarder, and leaves someone else's hooks", async () => {
+    const hooks = (d: string) => {
+      const settings = JSON.parse(codexHooks(null)(d)) as { hooks: Record<string, unknown[]> };
+      settings.hooks.Stop!.push(foreign);
+      return JSON.stringify(settings);
+    };
+    const read = ['codex/hooks.json', FORWARDER];
+    const outcome = await control('codex', { tasks: [], files: { 'codex/hooks.json': hooks, [FORWARDER]: built() }, read }, 'uninstall', '--yes');
+    assert.equal(outcome.status, 0, outcome.output);
+    assert.deepEqual(JSON.parse(outcome.files['codex/hooks.json']!), { hooks: { Stop: [foreign] } });
+    assert.equal(outcome.files[FORWARDER], null);
+    // The hooks gone already, the forwarder still there: it goes as well.
+    const left = await control('codex', { tasks: [], files: { [FORWARDER]: built() }, read }, 'uninstall', '--yes');
+    assert.equal(left.status, 0, left.output);
+    assert.equal(left.files[FORWARDER], null);
+    const none = await control('codex', { tasks: [] }, 'uninstall', '--yes');
+    assert.match(none.output, /^Nothing to change\.$/m);
   });
 
   test('status: without the hook for questions it says so and what to do', async () => {
@@ -246,7 +329,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.deepEqual(outcome.tasks.sort(), [DISPLAY_TASK, HUB_TASK], 'the two logon tasks, nothing as administrator');
     assert.ok(outcome.actions.includes(`/Run ${DISPLAY_TASK}`), 'started');
     assert.match(outcome.output, /== 6\. How it stands[\s\S]*ok {2}Claude Code: \d+ hooks, with the app's session id[\s\S]*ok {2}Claude Code: STELLWERK_TOKEN is set/);
-    assert.match(outcome.output, /ok {2}Codex: \d+ hooks/);
+    assert.match(outcome.output, /ok {2}Codex: 9 hooks run .*hook\.mjs/);
   });
 
   // ---------- stellwerk teardown ----------
@@ -260,7 +343,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
         tasks: { ...set.tasks, [HARDWARE_TASK]: '<Task/>' },
         hardwareMonitor: true,
         files: { ...set.files, 'local/stellwerk/github-token': 'github_pat_made_up' },
-        read: ['home/.claude/settings.json', 'codex/hooks.json', 'local/stellwerk/github-token'],
+        read: ['home/.claude/settings.json', 'codex/hooks.json', FORWARDER, 'local/stellwerk/github-token'],
       },
       '--yes',
     );
@@ -270,6 +353,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.deepEqual(deleted.sort(), [DISPLAY_TASK, HUB_TASK], 'the two logon tasks; the hardware task only as administrator');
     assert.doesNotMatch(outcome.files['home/.claude/settings.json'] ?? '', /hooks\/claude-code/, "Claude Code's hooks gone");
     assert.equal(outcome.files['codex/hooks.json'], null, "Codex' hooks.json held only Stellwerk's hooks");
+    assert.equal(outcome.files[FORWARDER], null, 'the forwarder they ran is gone too');
     assert.ok(outcome.calls.some((c) => c.args.includes('unset STELLWERK_TOKEN')), 'the token variable removed');
     assert.equal(outcome.files['local/stellwerk/github-token'], 'github_pat_made_up', 'the GitHub token stays with --yes');
     assert.match(outcome.output, /Kept the GitHub token \(--yes keeps tokens and keys\)\. Remove with:\n {2}stellwerk github remove/);

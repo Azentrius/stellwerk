@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.13.1 – 2026-12-27
+
+Codex' hooks keep working after an update. This once they have to be allowed in Codex again, then no more.
+
+- **The cause:** Codex runs a hook only after it was allowed there, and again after its command changed. The
+  command named the folder of the version, so every update took the permission away. Codex then leaves the
+  hooks out without a word: no Codex sessions and no approvals on the display.
+- **One place for every version:** the forwarder Codex' hooks run now lies in
+  `%LOCALAPPDATA%\stellwerk\codex\hook.mjs`, a single file that needs nothing else. An update replaces that
+  file; the hooks stay as they are, to the byte, also when other hooks stand next to them.
+- **After this update:** restart the Codex app and allow the hooks once, with the hook symbol in its input
+  field or with `/hooks` in Codex' command line. `stellwerk update` says so only when the hooks changed.
+- `stellwerk status` says when the forwarder is missing or not the one of the hub's version, and that it
+  cannot see whether Codex was allowed to run the hooks. Before, it just said "ok".
+- `stellwerk codex uninstall` removes the forwarder too. Older versions do not know its place: before running
+  `stellwerk codex install` of one, run `stellwerk codex uninstall` with this one.
+
 ## 0.13.0 – 2026-12-27
 
 Claude's questions can be answered on the display. After the update run `stellwerk hooks install`: Claude Code

@@ -17,6 +17,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { DISPLAY_TASK, HUB_TASK, displayTask, taskXml, type Screen } from '../src/setup/autostart.ts';
+import { withStellwerkCodexHooks } from '../src/setup/codex-settings.ts';
 import { zip } from '../tools/package.ts';
 import type { Call, FakeWindows, TaskFault } from './support/fake-windows.ts';
 
@@ -62,11 +63,16 @@ interface Outcome {
   releases: string[];
   /** Codex' hooks.json afterwards, when there is one. */
   codexHooks: string | null;
+  /** The forwarder at its place afterwards, when there is one. */
+  forwarder: string | null;
 }
 
-/** What else the machine has: Codex' hooks.json (a string as it is), release folders set up before. */
+/**
+ * What else the machine has: Codex' hooks.json (a string as it is; a function gets the forwarder's place),
+ * release folders set up before.
+ */
 interface Before {
-  codexHooks?: Record<string, unknown> | string;
+  codexHooks?: Record<string, unknown> | string | ((forwarder: string) => string);
   releases?: string[];
   /** The folder that stands for %LOCALAPPDATA% (default "local"). */
   localAppData?: string;
@@ -123,10 +129,12 @@ async function update(windows: Pick<FakeWindows, 'screens' | 'faults' | 'hub' | 
       fs.writeFileSync(path.join(releases, folder, 'dist', 'codex', 'hook.js'), '// a release set up before');
     }
     const codexHome = path.join(dir, 'codex');
+    const forwarder = path.join(local, 'stellwerk', 'codex', 'hook.mjs');
     if (windows.codexHooks !== undefined) {
       fs.mkdirSync(codexHome, { recursive: true });
       const hooks = windows.codexHooks;
-      fs.writeFileSync(path.join(codexHome, 'hooks.json'), typeof hooks === 'string' ? hooks : JSON.stringify(hooks));
+      const text = typeof hooks === 'function' ? hooks(forwarder) : typeof hooks === 'string' ? hooks : JSON.stringify(hooks);
+      fs.writeFileSync(path.join(codexHome, 'hooks.json'), text);
     }
     const result = await run(process.execPath, ['--import', FAKE, CLI, 'update', path.join(downloads, name), '--yes', ...extra], {
       ...process.env,
@@ -149,6 +157,7 @@ async function update(windows: Pick<FakeWindows, 'screens' | 'faults' | 'hub' | 
       setup: setup ? setup.args.slice(setup.args.indexOf('autostart')) : null,
       releases: fs.existsSync(releases) ? fs.readdirSync(releases).sort() : [],
       codexHooks: fs.existsSync(path.join(codexHome, 'hooks.json')) ? fs.readFileSync(path.join(codexHome, 'hooks.json'), 'utf8') : null,
+      forwarder: fs.existsSync(forwarder) ? fs.readFileSync(forwarder, 'utf8') : null,
     };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -348,15 +357,18 @@ describe('stellwerk update', { concurrency: true }, () => {
     },
   });
 
-  test("Codex' hooks that run Stellwerk's forwarder move to the new version's; others stay as they are", async () => {
+  /** The forwarder's place, in the file as JSON writes it: each backslash doubled. */
+  const IN_PLACE = /local\\\\stellwerk\\\\codex\\\\hook\.mjs/;
+
+  test("Codex' hooks that run the forwarder of a version before move to its place; others stay as they are", async () => {
     const moved = await update({ screens: [MAIN, SIDE, DESK], codexHooks: codexHooksOf(OLD) });
     setUpOn(moved, 3);
     const codex = moved.calls.filter((c) => c.via === 'spawnSync' && c.args.includes('codex'));
     assert.equal(codex.length, 1);
     assert.match(codex[0]!.args[0]!, /stellwerk-9\.9\.9[\\/]dist[\\/]cli\.js$/, "the new version's own command");
     assert.deepEqual(codex[0]!.args.slice(1), ['codex', 'install', '--yes']);
-    // In the file as JSON writes it: each backslash doubled.
-    assert.match(moved.codexHooks ?? '', /stellwerk-9\.9\.9\\\\dist\\\\codex\\\\hook\.js/);
+    assert.match(moved.codexHooks ?? '', IN_PLACE);
+    assert.equal(moved.forwarder, '// the forwarder of stellwerk-9.9.9');
     assert.doesNotMatch(moved.codexHooks ?? '', new RegExp(OLD));
     assert.match(moved.codexHooks ?? '', /notify-me\.exe/);
     assert.match(moved.output, /allow the changed hooks there/);
@@ -365,6 +377,27 @@ describe('stellwerk update', { concurrency: true }, () => {
     setUpOn(others, 3);
     assert.ok(!others.calls.some((c) => c.args.includes('codex')), 'without Stellwerk in them, Codex is left alone');
     assert.doesNotMatch(others.output, /allow the changed hooks/);
+  });
+
+  test("Codex' hooks that run the forwarder at its place stay as they are, so nothing is to be allowed again", async () => {
+    // Laid out differently than Stellwerk would, and with someone else's hook behind its own.
+    let written = '';
+    const outcome = await update({
+      screens: [MAIN, SIDE, DESK],
+      releases: [OLD],
+      codexHooks: (forwarder) => {
+        const settings = withStellwerkCodexHooks({}, forwarder) as { hooks: Record<string, unknown[]> };
+        settings.hooks.Stop!.push({ hooks: [{ type: 'command', command: 'notify-me.exe', timeout: 5 }] });
+        return (written = JSON.stringify(settings, null, 4));
+      },
+    });
+    setUpOn(outcome, 3);
+    assert.equal(outcome.calls.filter((c) => c.via === 'spawnSync' && c.args.includes('codex')).length, 1, "the new version's own command");
+    assert.equal(outcome.forwarder, '// the forwarder of stellwerk-9.9.9', 'the forwarder is the new one');
+    assert.equal(outcome.codexHooks, written, 'the hooks are the same to the byte');
+    assert.match(outcome.output, /the forwarder of Codex' hooks is replaced by its own;/);
+    assert.doesNotMatch(outcome.output, /allow/);
+    assert.deepEqual(outcome.releases, ['stellwerk-9.9.9'], 'no hook holds the previous release');
   });
 
   test('then the hub starts again from the new version; its task, not the display, is ended and run', async () => {
@@ -457,7 +490,7 @@ describe('stellwerk update', { concurrency: true }, () => {
   test("with --keep-previous Codex' hooks still move, and the release they ran before stays", async () => {
     const outcome = await update({ screens: [MAIN, SIDE, DESK], releases: [OLD], codexHooks: codexHooksOf(OLD) }, '--keep-previous');
     setUpOn(outcome, 3);
-    assert.match(outcome.codexHooks ?? '', /stellwerk-9\.9\.9\\\\dist\\\\codex\\\\hook\.js/);
+    assert.match(outcome.codexHooks ?? '', IN_PLACE);
     assert.doesNotMatch(outcome.codexHooks ?? '', new RegExp(OLD));
     assert.deepEqual(outcome.releases, [OLD, 'stellwerk-9.9.9']);
     assert.doesNotMatch(outcome.output, /previous release|stays|Removed/);

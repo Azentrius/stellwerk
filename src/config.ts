@@ -15,7 +15,7 @@ export const HOOK_PATH = '/hooks/claude-code';
  * whose hook gets them too and gives them straight back. An address of its own, so the two never count as one.
  */
 export const QUESTION_HOOK_PATH = `${HOOK_PATH}/question`;
-/** Codex' hooks are commands; its forwarder (dist/codex/hook.js) posts their events here. */
+/** Codex' hooks are commands; their forwarder (codex/hook.ts) posts their events here. */
 export const CODEX_HOOK_PATH = '/hooks/codex';
 /**
  * Timeout of Codex' PermissionRequest hook, in seconds. The Codex app shows its own approval card only
@@ -63,6 +63,11 @@ export interface Paths {
   hardwareDir: string;
   /** Codex' home: its hooks.json, and its transcripts under sessions/. */
   codexHome: string;
+  /**
+   * The forwarder Codex' hooks run. The same place in every version: Codex asks to allow a hook again when
+   * its command changes, and until then does not run it.
+   */
+  codexForwarderFile: string;
 }
 
 /** %APPDATA%\stellwerk for the configuration, %LOCALAPPDATA%\stellwerk for everything the hub writes. */
@@ -88,6 +93,8 @@ export function defaultPaths(env: NodeJS.ProcessEnv = process.env): Paths {
     displayStartFile: path.join(dataDir, 'display.html'),
     hardwareDir: path.join(env.ProgramFiles ?? 'C:\\Program Files', 'Stellwerk', 'LibreHardwareMonitor'),
     codexHome: env.CODEX_HOME || path.join(home, '.codex'),
+    // .mjs: an ES module whatever a package.json in a folder above says.
+    codexForwarderFile: path.join(dataDir, 'codex', 'hook.mjs'),
   };
 }
 

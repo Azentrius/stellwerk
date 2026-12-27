@@ -4,14 +4,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { CODEX_HOOK_PATH, CODEX_PERMISSION_TIMEOUT_S } from '../src/config.ts';
-import { ANSWER_MARGIN_MS, STATUS_TIMEOUT_MS, forwardEvent, timeoutFor } from '../src/codex/hook.ts';
+import { CODEX_HOOK_PATH, CODEX_PERMISSION_TIMEOUT_S, defaultPaths, loadConfig } from '../src/config.ts';
+import { ANSWER_MARGIN_MS, STATUS_TIMEOUT_MS, forwardEvent, forwarderSettings, timeoutFor } from '../src/codex/hook.ts';
+import { readToken } from '../src/token.ts';
 import { parseCodexInput } from '../src/hub/codex-input.ts';
 import { CODEX_STATE_CHECK_MS, CodexProjects, parseCodexState, projectOf } from '../src/hub/codex-projects.ts';
 import {
@@ -24,10 +26,13 @@ import {
 } from '../src/hub/context.ts';
 import {
   forwarderCommand,
+  forwarderState,
   isStellwerkCodexHandler,
+  removeForwarder,
   stellwerkCodexHooks,
   withStellwerkCodexHooks,
   withoutStellwerkCodexHooks,
+  writeForwarder,
 } from '../src/setup/codex-settings.ts';
 
 const TRANSCRIPT = 'C:\\Users\\dev\\.codex\\sessions\\2026\\10\\18\\rollout-x.jsonl';
@@ -78,14 +83,16 @@ describe('Codex hook events', () => {
 });
 
 describe("Stellwerk's entries in Codex' hooks.json", () => {
-  const script = 'C:\\Stellwerk\\dist\\codex\\hook.js';
+  const script = 'C:\\Users\\dev\\AppData\\Local\\stellwerk\\codex\\hook.mjs';
+  /** Where versions before 0.13.1 had it: in their own folder. */
+  const earlier = 'C:\\Users\\dev\\AppData\\Local\\stellwerk\\releases\\stellwerk-0.13.0\\dist\\codex\\hook.js';
 
   test('run the forwarder for each event; the permission request may take the hold time', () => {
     const hooks = stellwerkCodexHooks(script);
     assert.deepEqual(Object.keys(hooks), ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'PostToolUse', 'Stop', 'Interrupt', 'SubagentStart', 'SubagentStop', 'SessionEnd']);
-    assert.deepEqual(hooks.PermissionRequest, [{ hooks: [{ type: 'command', command: 'node C:\\Stellwerk\\dist\\codex\\hook.js', timeout: CODEX_PERMISSION_TIMEOUT_S }] }]);
+    assert.deepEqual(hooks.PermissionRequest, [{ hooks: [{ type: 'command', command: `node ${script}`, timeout: CODEX_PERMISSION_TIMEOUT_S }] }]);
     assert.equal((hooks.SessionEnd![0]!.hooks![0] as { timeout: number }).timeout, 3, 'Codex allows at most 3 s');
-    assert.equal(forwarderCommand('C:\\Program Files\\Stellwerk\\dist\\codex\\hook.js'), 'node "C:\\Program Files\\Stellwerk\\dist\\codex\\hook.js"');
+    assert.equal(forwarderCommand('C:\\Users\\Jo Doe\\stellwerk\\codex\\hook.mjs'), 'node "C:\\Users\\Jo Doe\\stellwerk\\codex\\hook.mjs"');
   });
 
   test('are added next to foreign hooks and removed exactly, from any folder', () => {
@@ -97,9 +104,64 @@ describe("Stellwerk's entries in Codex' hooks.json", () => {
     assert.deepEqual(withoutStellwerkCodexHooks(added), settings);
     const moved = withStellwerkCodexHooks(settings, 'D:\\elsewhere\\stellwerk\\dist\\codex\\hook.js');
     assert.deepEqual(withoutStellwerkCodexHooks(moved), settings, 'found by its file name');
+    assert.deepEqual(withStellwerkCodexHooks(withStellwerkCodexHooks(settings, earlier), script), added, 'those of a version before go');
     assert.deepEqual(withoutStellwerkCodexHooks(withStellwerkCodexHooks({}, script)), {});
     assert.equal(isStellwerkCodexHandler(foreign), false);
     assert.equal(isStellwerkCodexHandler({ type: 'command', command: 'node "C:\\a b\\dist\\codex\\hook.js"' }), true);
+    assert.equal(isStellwerkCodexHandler({ type: 'command', command: 'node "C:\\a b\\stellwerk\\codex\\hook.mjs"' }), true);
+    assert.equal(isStellwerkCodexHandler({ type: 'command', command: 'node C:\\other\\codex\\hook.mjs' }), false);
+  });
+
+  test('that are right already stay as they are, also where they stand among others', () => {
+    const added = withStellwerkCodexHooks({}, script);
+    // Someone else's hook came after ours: moving ours behind it would have Codex ask for both again.
+    const hooks = added.hooks as Record<string, unknown[]>;
+    hooks.Stop!.push({ hooks: [{ type: 'command', command: 'python audit.py' }] });
+    hooks.PreToolUse = [{ hooks: [{ type: 'command', command: 'python audit.py' }] }];
+    assert.deepEqual(withStellwerkCodexHooks(added, script), added);
+    // One missing, one too many or one changed: all are set again.
+    const spoiled: Array<(hooks: Record<string, any[]>) => void> = [
+      (h) => delete h.SessionEnd,
+      (h) => h.Stop!.push(structuredClone(h.Stop![0])),
+      (h) => (h.PreToolUse = [structuredClone(h.Stop![0])]),
+      (h) => (h.PermissionRequest![0].hooks[0].timeout = 5),
+      (h) => (h.Stop![0].matcher = 'x'),
+    ];
+    for (const spoil of spoiled) {
+      const settings = structuredClone(added);
+      spoil(settings.hooks as Record<string, any[]>);
+      const again = withStellwerkCodexHooks(settings, script);
+      assert.deepEqual(withoutStellwerkCodexHooks(again), withoutStellwerkCodexHooks(settings));
+      for (const [event, groups] of Object.entries(stellwerkCodexHooks(script))) {
+        assert.deepEqual((again.hooks as Record<string, unknown[]>)[event]!.slice(-1), groups, `${event} after ${spoil}`);
+      }
+    }
+  });
+});
+
+describe("the forwarder's place", () => {
+  test('gets it whole, tells it from another version, and is left empty again', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-forwarder-'));
+    try {
+      const source = path.join(dir, 'source.js');
+      const file = path.join(dir, 'codex', 'hook.mjs');
+      fs.writeFileSync(source, '// one');
+      assert.equal(forwarderState(file, source), 'missing');
+      writeForwarder(file, source);
+      assert.equal(forwarderState(file, source), 'same');
+      fs.writeFileSync(source, '// two');
+      assert.equal(forwarderState(file, source), 'other');
+      writeForwarder(file, source);
+      assert.equal(fs.readFileSync(file, 'utf8'), '// two');
+      assert.deepEqual(fs.readdirSync(path.dirname(file)), ['hook.mjs'], 'nothing left over');
+      assert.throws(() => writeForwarder(file, path.join(dir, 'gone.js')), /ENOENT/);
+      assert.equal(fs.readFileSync(file, 'utf8'), '// two', 'the one there stays');
+      assert.equal(removeForwarder(file), true);
+      assert.equal(fs.existsSync(path.dirname(file)), false);
+      assert.equal(removeForwarder(file), false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -152,6 +214,75 @@ describe('the forwarder', () => {
     assert.equal(timeoutFor('{"hook_event_name": "PermissionRequest"}', 30), 30_000 + ANSWER_MARGIN_MS);
     assert.equal(timeoutFor('{"hook_event_name":"Stop"}', 30), STATUS_TIMEOUT_MS);
     assert.ok(30 * 1000 + ANSWER_MARGIN_MS < CODEX_PERMISSION_TIMEOUT_S * 1000, 'the forwarder ends before Codex gives up');
+  });
+
+  /** A folder for %APPDATA% and one for %LOCALAPPDATA%, with a token and maybe a config.json. */
+  function machine(token: string | null, config: string | null) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-forwarder-'));
+    const env = { APPDATA: path.join(dir, 'roaming'), LOCALAPPDATA: path.join(dir, 'local') };
+    const paths = defaultPaths(env);
+    for (const file of [paths.tokenFile, paths.configFile]) fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (token !== null) fs.writeFileSync(paths.tokenFile, `${token}\n`);
+    if (config !== null) fs.writeFileSync(paths.configFile, config);
+    return { dir, env, paths, remove: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  }
+  const TOKEN = 'ab'.repeat(32);
+
+  test('reads the token, the port and the hold time as the hub does', () => {
+    const configs = [null, '', '{}', '\uFEFF{"port": 5000}', '{"codexHoldSeconds": 10}', '{"port": 1024, "codexHoldSeconds": 35, "sound": true}', '{"port": 65535}'];
+    for (const config of configs) {
+      const m = machine(TOKEN, config);
+      const { port, codexHoldSeconds } = loadConfig(m.paths.configFile);
+      assert.deepEqual(forwarderSettings(m.env), { token: readToken(m.paths.tokenFile), port, holdSeconds: codexHoldSeconds }, String(config));
+      m.remove();
+    }
+    // What the hub would not start with is no setting here either.
+    for (const config of ['{', 'null', '{"port": 80}', '{"port": 65536}', '{"port": "4780"}', '{"port": 4780.5}', '{"codexHoldSeconds": 9}', '{"codexHoldSeconds": 36}']) {
+      const m = machine(TOKEN, config);
+      assert.throws(() => loadConfig(m.paths.configFile), config);
+      assert.throws(() => forwarderSettings(m.env), config);
+      m.remove();
+    }
+    for (const token of [null, '', 'AB'.repeat(32), 'ab'.repeat(31)]) {
+      const m = machine(token, null);
+      assert.equal(forwarderSettings(m.env), null, String(token));
+      m.remove();
+    }
+  });
+
+  test('runs alone at its place, whatever lies in the folders above', async () => {
+    const source = path.join(import.meta.dirname, '..', 'src', 'codex', 'hook.ts');
+    const imports = [...fs.readFileSync(source, 'utf8').matchAll(/^\s*(?:import|export)\b.*?\bfrom '([^']+)'|\bimport\(/gm)].map((m) => m[1]);
+    assert.ok(imports.length > 0 && imports.every((from) => from?.startsWith('node:')), `only Node's own modules: ${imports}`);
+
+    const hub = await fakeHub(() => ({ status: 200, body: '{"decision":"made up"}' }));
+    const m = machine(TOKEN, JSON.stringify({ port: hub.port }));
+    // A package.json above that makes every .js a CommonJS module, as "npm init" in the user's folder does.
+    fs.writeFileSync(path.join(m.dir, 'package.json'), '{"type":"commonjs"}');
+    // .mts: Node takes its types away, as the build does for the .mjs, and treats both as ES modules.
+    const file = m.paths.codexForwarderFile.replace(/\.mjs$/, '.mts');
+    assert.notEqual(file, m.paths.codexForwarderFile);
+    writeForwarder(file, source);
+    const run = (input: string) =>
+      new Promise<{ status: number | null; output: string }>((resolve, reject) => {
+        const child = spawn(process.execPath, [file], { env: { ...process.env, ...m.env }, cwd: m.dir });
+        let output = '';
+        for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (chunk: string) => (output += chunk));
+        child.on('error', reject);
+        child.on('close', (status) => resolve({ status, output }));
+        child.stdin.end(input);
+      });
+    try {
+      const input = '{"hook_event_name":"PermissionRequest","session_id":"s"}';
+      assert.deepEqual(await run(input), { status: 0, output: '{"decision":"made up"}' });
+      assert.deepEqual(hub.seen, [{ url: CODEX_HOOK_PATH, auth: `Bearer ${TOKEN}`, type: 'application/json', body: input }]);
+      fs.rmSync(m.paths.tokenFile);
+      assert.deepEqual(await run(input), { status: 0, output: '' }, 'without a token it ends without a word');
+      assert.equal(hub.seen.length, 1);
+    } finally {
+      await hub.close();
+      m.remove();
+    }
   });
 });
 

@@ -6,8 +6,8 @@
 // variables and firewall rules change only here, in the test's Windows; Program Files is a folder of the test.
 // A task that is not there fails schtasks with a German message, as on the machine this was made on.
 // The hub is played by a socket on a free port of 127.0.0.1, written to the configuration: ending its
-// task closes it, running the task opens it. A new version's `codex install` writes its forwarder into
-// Codex' hooks.json (in CODEX_HOME), as the real one would. The display's Edge is counted by its profile:
+// task closes it, running the task opens it. A new version's `codex install` writes its forwarder to its
+// place and into Codex' hooks.json (in CODEX_HOME), as the real one would. The display's Edge is counted by its profile:
 // ending the display task closes it, running the task opens it. Codex' hooks.json can be made unreadable.
 //
 // SPDX-License-Identifier: Apache-2.0
@@ -17,8 +17,11 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { DISPLAY_TASK, HUB_TASK, type Screen } from '../../src/setup/autostart.ts';
 import { HARDWARE_TASK } from '../../src/setup/hardware.ts';
+import { defaultPaths } from '../../src/config.ts';
+import { formatSettings } from '../../src/setup/claude-settings.ts';
 import { withStellwerkCodexHooks } from '../../src/setup/codex-settings.ts';
 
 export interface FakeWindows {
@@ -228,11 +231,15 @@ childProcess.spawnSync = (command: string, args: string[] = [], options: { cwd?:
   if (fake.failing !== undefined && args.some((arg) => arg.includes(fake.failing!))) {
     return { pid: 0, output: [], stdout: '', stderr: '', status: 1, signal: null };
   }
-  // A new version's `codex install --yes`: its forwarder goes into Codex' hooks, next to its cli.js.
+  // A new version's `codex install --yes`: its forwarder goes to its place, and Codex' hooks run it there.
   if (args[1] === 'codex' && args[2] === 'install') {
     const file = path.join(process.env.CODEX_HOME ?? '', 'hooks.json');
     const current = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>) : {};
-    fs.writeFileSync(file, JSON.stringify(withStellwerkCodexHooks(current, path.join(path.dirname(args[0]!), 'codex', 'hook.js')), null, 2));
+    const forwarder = defaultPaths().codexForwarderFile;
+    fs.mkdirSync(path.dirname(forwarder), { recursive: true });
+    fs.writeFileSync(forwarder, `// the forwarder of ${path.basename(options.cwd ?? '')}`);
+    const next = withStellwerkCodexHooks(current, forwarder);
+    if (!isDeepStrictEqual(next, current)) fs.writeFileSync(file, formatSettings(next));
   }
   return { pid: 0, output: [], stdout: '', stderr: '', status: 0, signal: null };
 };

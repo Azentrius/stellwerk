@@ -208,6 +208,8 @@ test('the files live under APPDATA and LOCALAPPDATA', () => {
   assert.equal(paths.sessionsFile, path.join('C:\\Users\\u\\AppData\\Local', 'stellwerk', 'sessions.json'));
   assert.equal(paths.uptimeKumaStateFile, path.join('C:\\Users\\u\\AppData\\Local', 'stellwerk', 'uptime-kuma.json'));
   assert.equal(paths.displayStartFile, path.join('C:\\Users\\u\\AppData\\Local', 'stellwerk', 'display.html'));
+  // Written out: another place would make Codex ask for its hooks again, and leave them out until then.
+  assert.equal(paths.codexForwarderFile, path.join('C:\\Users\\u\\AppData\\Local', 'stellwerk', 'codex', 'hook.mjs'));
 });
 
 test('the hardware monitor lives in Program Files, where only administrators can change it', () => {
