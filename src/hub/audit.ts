@@ -44,6 +44,7 @@ export class AuditLog {
       mcpServer: p.mcpServer,
       input: p.input,
       result: record.outcome,
+      ...(p.answers ? { answers: p.answers } : {}),
       waitedMs: record.at - p.receivedAt,
       ...(record.note ? { note: record.note } : {}),
     });

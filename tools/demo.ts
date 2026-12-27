@@ -1,7 +1,7 @@
 // Starts a hub with made-up sessions and open requests: for screenshots and for working on the display
 // without the real token or audit log (a fresh token, the audit log in a temporary folder).
 //
-// Usage: npm run build && node tools/demo.ts [port] [--more]     then open http://127.0.0.1:4781/?lang=en
+// Usage: npm run build && node tools/demo.ts [port] [--more] [--question]     then open http://127.0.0.1:4781/?lang=en
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { CODEX_HOOK_PATH, HOOK_PATH } from '../src/config.ts';
+import { CODEX_HOOK_PATH, HOOK_PATH, QUESTION_HOOK_PATH } from '../src/config.ts';
 import { startHub } from '../src/hub/hub.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -261,7 +261,15 @@ const hub = await startHub({
 console.log(`Demo hub on http://127.0.0.1:${hub.port}/  (add ?lang=en or ?lang=de)`);
 if (hub.missingBuild) console.log('The display is not built yet. Run "npm run build" first.');
 
-function send(session: string, project: string, body: Record<string, unknown>, codex = false, rollout = codexRollout): void {
+function send(
+  session: string,
+  project: string,
+  body: Record<string, unknown>,
+  codex = false,
+  rollout = codexRollout,
+  pathname = codex ? CODEX_HOOK_PATH : HOOK_PATH,
+  onReply: (reply: string) => void = () => {},
+): void {
   const transcript = codex
     ? { transcript_path: rollout }
     : session in CONTEXT_TOKENS
@@ -272,7 +280,7 @@ function send(session: string, project: string, body: Record<string, unknown>, c
     host: '127.0.0.1',
     port: hub.port,
     method: 'POST',
-    path: codex ? CODEX_HOOK_PATH : HOOK_PATH,
+    path: pathname,
     agent: false,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -282,9 +290,24 @@ function send(session: string, project: string, body: Record<string, unknown>, c
       ...(codex ? {} : { 'X-Stellwerk-App-Session': `local_demo-${session}` }),
     },
   });
-  req.on('response', (res) => res.resume());
+  req.on('response', (res) => {
+    let text = '';
+    res.on('data', (chunk) => (text += String(chunk)));
+    res.on('end', () => onReply(text));
+  });
   req.on('error', () => {});
   req.end(payload);
+}
+
+/** A question as Claude Code sends it: to both hooks, and once answered here, the tool runs with the answers. */
+function ask(session: string, project: string, body: Record<string, unknown>): void {
+  const request = { hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', ...body };
+  send(session, project, request);
+  send(session, project, request, false, codexRollout, QUESTION_HOOK_PATH, (reply) => {
+    if (!reply) return;
+    const { updatedInput } = (JSON.parse(reply) as { hookSpecificOutput: { decision: { updatedInput: Record<string, unknown> } } }).hookSpecificOutput.decision;
+    send(session, project, { hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: updatedInput });
+  });
 }
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -346,6 +369,36 @@ send('shop', 'shop-api', {
   tool_name: 'Bash',
   tool_input: { command: 'git push origin release/2.3', description: 'Push the release branch' },
 });
+// Two questions to answer on the display only with "--question": they take the column's height.
+if (process.argv.includes('--question')) {
+  await pause(300);
+  ask('import', 'data-pipeline', {
+    session_title: 'Import of the price lists',
+    tool_input: {
+      questions: [
+        {
+          question: 'What should happen to rows without a price?',
+          header: 'Rows',
+          multiSelect: false,
+          options: [
+            { label: 'Skip them', description: 'The import goes on; the log names each row' },
+            { label: 'Stop the import', description: 'Nothing is imported until the list is corrected' },
+          ],
+        },
+        {
+          question: 'Who gets the report?',
+          header: 'Report',
+          multiSelect: true,
+          options: [
+            { label: 'Purchasing', description: 'By mail, every morning' },
+            { label: 'Shop team', description: 'In the team channel' },
+          ],
+        },
+      ],
+    },
+    ...run('claude-opus-5-6', 'high', 'auto'),
+  });
+}
 // A second card (an edit) only with "--more"; with it the answers below no longer fit on 720 px.
 if (process.argv.includes('--more')) {
   await pause(1200);

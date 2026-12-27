@@ -7,7 +7,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Decision, OpenMessage, ServerMessage, StateMessage } from '../../src/shared/protocol.js';
+import type { AnswerMessage, Decision, OpenMessage, ServerMessage, StateMessage } from '../../src/shared/protocol.js';
 import { AgentItems, renderAgents } from './agents.ts';
 import { issueKey, renderCalendar } from './calendar.ts';
 import { renderDecisions } from './decisions.ts';
@@ -65,7 +65,7 @@ for (const node of document.querySelectorAll<HTMLElement>('[data-text]')) {
   if (typeof value === 'string') node.textContent = value;
 }
 
-const queue = new QueueView(byId('queue'), texts, decide, () => toast(texts.tooSoon));
+const queue = new QueueView(byId('queue'), texts, decide, answer, () => toast(texts.tooSoon));
 const agents = byId<HTMLUListElement>('agents');
 const agentsEmpty = byId('agents-empty');
 const agentsCount = byId('agents-count');
@@ -229,7 +229,7 @@ function onMessage(message: ServerMessage): void {
     if (added.length > 0) chimeAt(Date.now() + clockOffset);
   } else if (message.type === 'decision-result' && !message.ok) {
     queue.release(message.id);
-    toast(message.reason === 'already-decided' ? texts.alreadyDecided : texts.notOpen);
+    toast(message.reason === 'already-decided' ? texts.alreadyDecided : message.reason === 'invalid' ? texts.notTaken : texts.notOpen);
   } else if (message.type === 'open-result') {
     // Where it opens, at once: an app may take a few seconds to show it, and a second tap would open it twice.
     if (message.ok && message.opened) toast(texts.opening[message.opened], OPENING_TOAST_MS);
@@ -259,6 +259,10 @@ function openTarget(target: OpenMessage['target']): void {
 
 function decide(id: string, decision: Decision): void {
   socket?.send(JSON.stringify({ type: 'decide', id, decision }));
+}
+
+function answer(id: string, choices: number[][]): void {
+  socket?.send(JSON.stringify({ type: 'answer', id, choices } satisfies AnswerMessage));
 }
 
 /** Draws everything from the last state; returns the ids of new open requests. */

@@ -12,7 +12,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
 import { format, parseArgs } from 'node:util';
-import { GITHUB_OWNER, HOST, defaultPaths, deleteRawLog, loadConfig, nightOf, readJsonFile, setConfigValue, uptimeKumaAddress } from './config.ts';
+import { GITHUB_OWNER, HOST, QUESTION_HOOK_PATH, defaultPaths, deleteRawLog, loadConfig, nightOf, readJsonFile, setConfigValue, uptimeKumaAddress } from './config.ts';
 import { CALENDAR_NAME, CalendarWatcher, calendarAddress, calendarSource, describeCalendarProblem } from './hub/calendar.ts';
 import { GitHubWatcher, describeProblem } from './hub/github.ts';
 import { UptimeKumaWatcher, describeUptimeKumaProblem } from './hub/kuma.ts';
@@ -283,6 +283,7 @@ async function serve(
       token,
       holdMs: config.holdSeconds * 1000,
       codexHoldMs: config.codexHoldSeconds * 1000,
+      questionHoldMs: config.questionHoldSeconds * 1000,
       scale: config.scale,
       version: VERSION,
       hardwareDue: config.hardwareMonitor ? hardwareDue(paths.hardwareStateFile) : null,
@@ -325,7 +326,7 @@ async function serve(
   } catch (err) {
     console.log(`The display's start file could not be written: ${(err as Error).message}`);
   }
-  console.log(`Hold time ${config.holdSeconds} s. Audit log: ${paths.auditFile}`);
+  console.log(`Hold time ${config.holdSeconds} s, for questions ${config.questionHoldSeconds} s. Audit log: ${paths.auditFile}`);
   if (created) console.log(`A new token was created. Run "stellwerk hooks install" so that Claude Code sends it.`);
   if (hub.missingBuild) console.log('The display is not built yet. Run "npm run build" first.');
   if (rawLog) console.log(`Debug: raw hook data goes to ${paths.rawLogFile}. It holds prompts and code, delete it afterwards.`);
@@ -1066,9 +1067,15 @@ async function status(): Promise<void> {
     if (handlers.length === 0) return note(false, 'Claude Code: no Stellwerk hooks. Run stellwerk hooks install');
     const events = (settings.hooks ?? {}) as Record<string, Array<{ hooks?: unknown[] }>>;
     const absent = Object.keys(stellwerkHooks(0)).filter(
-      (event) => !(Array.isArray(events[event]) ? events[event] : []).some((group) => (group.hooks ?? []).some(isStellwerkHandler)),
+      (event) =>
+        !(Array.isArray(events[event]) ? events[event] : []).some((group) =>
+          // The hook for questions does not stand in for the one for permissions.
+          (group.hooks ?? []).some((h) => isStellwerkHandler(h) && !(h as { url: string }).url.endsWith(QUESTION_HOOK_PATH)),
+        ),
     );
     if (absent.length > 0) note(false, `Claude Code: no hook for ${absent.join(', ')} yet, new in this version. Run stellwerk hooks install`);
+    const asks = (handlers as Array<{ url?: string }>).some((h) => h.url?.endsWith(QUESTION_HOOK_PATH));
+    if (!asks) note(false, 'Claude Code: no hook for questions yet, so they can be answered only in the app. Run stellwerk hooks install');
     const withApp = handlers.every((h) => h.headers?.['X-Stellwerk-App-Session'] !== undefined);
     note(withApp, withApp ? `Claude Code: ${handlers.length} hooks, with the app's session id` : 'Claude Code: hooks without the app\'s session id. Run stellwerk hooks install');
     const token = getUserEnv(TOKEN_ENV) !== null;

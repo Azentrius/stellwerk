@@ -77,6 +77,10 @@ reachable only from the machine it runs on and only by the display it serves:
   `Host`, the right `Origin` and the page token from the sign-in; a broken
   or oversized message (over 4 KB) or an unreadable request target closes
   only its own connection;
+- only for a question of Claude's (`AskUserQuestion`) does the hub answer with a
+  tool's input: the questions exactly as they came, with the labels of the
+  options tapped; the display names them by number, never by text, and a
+  question whose form is not completely known goes to the app;
 - every request is checked against `Host` (DNS rebinding);
 - nothing is allowed automatically;
 - the hub runs and ends one task: "Stellwerk hardware", with `schtasks /Run`

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.13.0 – 2026-12-27
+
+Claude's questions can be answered on the display. After the update run `stellwerk hooks install`: Claude Code
+gets one more hook.
+
+- **Questions:** when Claude asks something with answers to choose from, the display shows a card with every
+  question and all its answers. A tap picks one, or several where Claude allows it, and **Send** sends them;
+  it is off until each question has an answer. The app asks at the same time, and the first answer counts. An
+  answer in your own words is given in the app, one tap away. Plans are still read and approved in the app.
+- **Up to ten minutes** a question stays on the display (`questionHoldSeconds`), then only in the app.
+  Permissions keep their hold time, their hook and their limit, and stand above the questions.
+- **What an answer means:** the card says so. Where a session asks first, an answer allows no tool call; in
+  auto mode it can count as consent.
+- **Questions waiting in the app** are listed also while the same session has a card on the display, and until
+  they are answered or the turn is over; so are permissions a subagent waits for there. Before, another tool of
+  the session or a second question took them off the list.
+- **"Answered" only once it is:** a card says "Sent" until Claude Code went on with exactly these answers.
+  Without a word for 5 seconds it says so, and the question is listed under "Answer in the app" again. The
+  audit log has both lines, with the answers.
+- **Safety:** the display sends only the numbers of the options, the hub puts in their words. A question goes
+  to the app when it has anything the card would not show, such as a preview or answers filled in beforehand,
+  when texts repeat or are too long, when a subagent or a session outside the desktop app asks, and when
+  there are too many at once.
+- **Two equal commands:** when one of two requests with the same command was allowed on the display, its run
+  took the other one's card away as "decided in the app". Each card now ends with its own.
+- **A tap lost with the connection** no longer locks its card: it can be used again once the hub is back.
+- `stellwerk status` says when the hook for questions is missing; without it they are answered in the app, as
+  before. Older versions do not know this hook: before going back to one, run `stellwerk hooks uninstall`.
+
 ## 0.12.3 – 2026-12-25
 
 Allow counts only for what you saw: a long command has to be read to its end, and a card that has only just

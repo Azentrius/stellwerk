@@ -149,11 +149,12 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
 
   const release = (version: string) => `<Task><Exec><Arguments>C:\\Users\\dev\\AppData\\Local\\stellwerk\\releases\\stellwerk-${version}\\dist\\cli.js serve</Arguments></Exec></Task>`;
   const hubLog = (version: string) => `--- 2026-10-26T00:00:00.000Z  Stellwerk ${version}, process 4711\nStellwerk ${version} on http://127.0.0.1:4780\n`;
-  const claudeHooks = (header: boolean, absent: string[] = []) => {
+  const claudeHooks = (header: boolean, absent: string[] = [], questions = true) => {
     const headers = { Authorization: 'Bearer $STELLWERK_TOKEN', ...(header ? { 'X-Stellwerk-App-Session': '$CLAUDE_CODE_HOST_SESSION_ID' } : {}) };
     const group = { hooks: [{ type: 'http', url: 'http://127.0.0.1:4780/hooks/claude-code', headers }] };
     const events = Object.keys(stellwerkHooks(4780)).filter((event) => !absent.includes(event));
-    return JSON.stringify({ hooks: Object.fromEntries(events.map((event) => [event, [group]])) });
+    const own = { matcher: 'AskUserQuestion', hooks: [{ type: 'http', url: 'http://127.0.0.1:4780/hooks/claude-code/question', headers }] };
+    return JSON.stringify({ hooks: Object.fromEntries(events.map((event) => [event, event === 'PermissionRequest' && questions ? [group, own] : [group]])) });
   };
   const codexHooks = (version: string) =>
     JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: `node C:\\Users\\dev\\AppData\\Local\\stellwerk\\releases\\stellwerk-${version}\\dist\\codex\\hook.js` }] }] } });
@@ -173,7 +174,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.match(outcome.output, /ok {2}Hub: answers on 127\.0\.0\.1:\d+, Stellwerk 9\.9\.9/);
     assert.match(outcome.output, /ok {2}Task "Stellwerk hub": running, starts releases\\stellwerk-9\.9\.9/);
     assert.match(outcome.output, /ok {2}Display: open/);
-    assert.match(outcome.output, /ok {2}Claude Code: 12 hooks, with the app's session id/);
+    assert.match(outcome.output, /ok {2}Claude Code: 13 hooks, with the app's session id/);
     assert.match(outcome.output, /ok {2}Claude Code: STELLWERK_TOKEN is set/);
     assert.match(outcome.output, /ok {2}Codex: 1 hooks run the forwarder of 9\.9\.9/);
     assert.match(outcome.output, /All is well\./);
@@ -190,6 +191,22 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.match(outcome.output, /!! {2}Display: closed \(task running\)\. Open it: stellwerk start/);
     assert.match(outcome.output, /4 things need doing/);
     assert.deepEqual(outcome.actions, []);
+  });
+
+  test('status: without the hook for questions it says so and what to do', async () => {
+    const setup = everything({ log: '9.9.9', task: '9.9.9', codex: '9.9.9' }, true);
+    const outcome = await control('status', { ...setup, files: { ...setup.files, 'home/.claude/settings.json': claudeHooks(true, [], false) } });
+    assert.equal(outcome.status, 1, outcome.output);
+    assert.match(outcome.output, /!! {2}Claude Code: no hook for questions yet, so they can be answered only in the app\. Run stellwerk hooks install/);
+  });
+
+  test('status: the hook for questions does not stand in for the one for permissions', async () => {
+    const setup = everything({ log: '9.9.9', task: '9.9.9', codex: '9.9.9' }, true);
+    const settings = JSON.parse(claudeHooks(true)) as { hooks: Record<string, unknown[]> };
+    settings.hooks.PermissionRequest!.shift();
+    const outcome = await control('status', { ...setup, files: { ...setup.files, 'home/.claude/settings.json': JSON.stringify(settings) } });
+    assert.equal(outcome.status, 1, outcome.output);
+    assert.match(outcome.output, /!! {2}Claude Code: no hook for PermissionRequest yet/);
   });
 
   test('status: hooks from before a version that added some say which are absent and what to do', async () => {

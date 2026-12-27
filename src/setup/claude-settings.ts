@@ -5,13 +5,14 @@
 
 import os from 'node:os';
 import path from 'node:path';
-import { HOOK_PATH, HOST, PERMISSION_HOOK_TIMEOUT_S } from '../config.ts';
+import { HOOK_PATH, HOST, PERMISSION_HOOK_TIMEOUT_S, QUESTION_HOOK_PATH, QUESTION_HOOK_TIMEOUT_S } from '../config.ts';
+import { QUESTION_TOOL } from '../hub/questions.ts';
 
 export const TOKEN_ENV = 'STELLWERK_TOKEN';
 export const DEFAULT_SETTINGS_FILE = path.join(os.homedir(), '.claude', 'settings.json');
 
 /** Matches Stellwerk's hook URL on any port, so a changed port is still found when uninstalling. */
-const STELLWERK_URL = new RegExp(`^http://${HOST.replaceAll('.', '\\.')}:\\d+${HOOK_PATH}$`);
+const STELLWERK_URL = new RegExp(`^http://${HOST.replaceAll('.', '\\.')}:\\d+(?:${HOOK_PATH}|${QUESTION_HOOK_PATH})$`);
 
 /** Status hooks answer at once; short timeouts keep a hung hub from slowing Claude Code down. */
 const STATUS_TIMEOUT_S = 3;
@@ -25,16 +26,20 @@ export function hookUrl(port: number): string {
   return `http://${HOST}:${port}${HOOK_PATH}`;
 }
 
+export function questionHookUrl(port: number): string {
+  return `http://${HOST}:${port}${QUESTION_HOOK_PATH}`;
+}
+
 /**
  * The desktop app gives each of its sessions its own id in this variable (`local_…`); a hook sends it along,
  * so a tap on the display can open the session in the app. Outside the app it is not set and stays empty.
  */
 export const APP_SESSION_ENV = 'CLAUDE_CODE_HOST_SESSION_ID';
 
-function handler(port: number, timeout: number) {
+function handler(port: number, timeout: number, url = hookUrl(port)) {
   return {
     type: 'http',
-    url: hookUrl(port),
+    url,
     timeout,
     headers: { Authorization: `Bearer $${TOKEN_ENV}`, 'X-Stellwerk-App-Session': `$${APP_SESSION_ENV}` },
     allowedEnvVars: [TOKEN_ENV, APP_SESSION_ENV],
@@ -49,12 +54,19 @@ function handler(port: number, timeout: number) {
  * and Elicitation (an MCP server asking the user during its tool call) is answered at once and empty, so
  * the app shows its own dialog: the hub notes in its log what it does not show, to find prompts that never
  * reach the display.
+ *
+ * PermissionRequest has a second group only for questions (AskUserQuestion), at an address of its own and with
+ * a longer timeout. The first group gets them as well and gives them back at once; the answer of the second
+ * counts. So nothing about permissions depends on it.
  */
 export function stellwerkHooks(port: number): Record<string, HookGroup[]> {
   const status = () => [{ hooks: [handler(port, STATUS_TIMEOUT_S)] }];
   return {
     UserPromptSubmit: status(),
-    PermissionRequest: [{ hooks: [handler(port, PERMISSION_HOOK_TIMEOUT_S)] }],
+    PermissionRequest: [
+      { hooks: [handler(port, PERMISSION_HOOK_TIMEOUT_S)] },
+      { matcher: QUESTION_TOOL, hooks: [handler(port, QUESTION_HOOK_TIMEOUT_S, questionHookUrl(port))] },
+    ],
     Notification: status(),
     Elicitation: status(),
     PostToolUse: status(),

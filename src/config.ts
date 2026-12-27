@@ -10,6 +10,11 @@ import { z } from 'zod';
 /** The hub listens on this address only. Fixed on purpose: only the port can be configured. */
 export const HOST = '127.0.0.1';
 export const HOOK_PATH = '/hooks/claude-code';
+/**
+ * Only Claude's questions (AskUserQuestion), from a hook of their own: they may wait longer than a permission,
+ * whose hook gets them too and gives them straight back. An address of its own, so the two never count as one.
+ */
+export const QUESTION_HOOK_PATH = `${HOOK_PATH}/question`;
 /** Codex' hooks are commands; its forwarder (dist/codex/hook.js) posts their events here. */
 export const CODEX_HOOK_PATH = '/hooks/codex';
 /**
@@ -19,6 +24,8 @@ export const CODEX_HOOK_PATH = '/hooks/codex';
 export const CODEX_PERMISSION_TIMEOUT_S = 45;
 /** Timeout of the PermissionRequest hook in Claude Code's settings, in seconds. */
 export const PERMISSION_HOOK_TIMEOUT_S = 90;
+/** Timeout of the hook for questions, in seconds. The app shows its own card at the same time. */
+export const QUESTION_HOOK_TIMEOUT_S = 620;
 /** The hold time stays at least this much shorter than the hook timeout. */
 export const HOLD_MARGIN_S = 10;
 
@@ -121,6 +128,8 @@ const configSchema = z.strictObject({
     .min(10)
     .max(PERMISSION_HOOK_TIMEOUT_S - HOLD_MARGIN_S)
     .default(60),
+  /** How long a question of Claude can be answered on the display before only the app has it. */
+  questionHoldSeconds: z.number().int().min(10).max(600).default(600),
   sound: z.boolean().default(false),
   /** The display dims after this many minutes without anything new and without an open request; 0: never. */
   quietAfterMinutes: z.number().int().min(0).max(1440).default(10),

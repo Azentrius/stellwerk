@@ -42,7 +42,7 @@ export interface SessionView {
   cwd: string;
   title: string | null;
   status: SessionStatus;
-  /** Set while the status is 'waiting'. */
+  /** What waits in the app, also next to a card on the display; a question on the display is not it. */
   waitingFor: WaitingFor | null;
   waitingSince: number | null;
   /** While waiting for an answer: the question asked, from AskUserQuestion or the app's end-of-turn box. */
@@ -74,13 +74,27 @@ export interface SessionView {
 }
 
 /** How a permission request ended. */
+/** `answer-sent` until Claude Code says which answers the question tool ran with: then `answered`. */
 export type PermissionOutcome =
   | 'allowed'
   | 'denied'
   | 'handed-to-app'
   | 'decided-in-app'
   | 'aborted'
-  | 'timed-out';
+  | 'timed-out'
+  | 'answer-sent'
+  | 'answered'
+  | 'answer-unconfirmed';
+
+/** One question of an AskUserQuestion request, with the answers the agent offers. */
+export interface QuestionView {
+  question: string;
+  /** A word or two on what it is about; may be empty. */
+  header: string;
+  /** Several answers may be picked. */
+  multiSelect: boolean;
+  options: Array<{ label: string; description: string }>;
+}
 
 export interface PermissionView {
   id: string;
@@ -91,8 +105,14 @@ export interface PermissionView {
   project: string;
   title: string | null;
   tool: string;
-  /** The complete tool input, as Claude Code sent it. */
+  /** The complete tool input, as Claude Code sent it; empty for questions. */
   input: Record<string, unknown>;
+  /** The agent asks something instead of a permission: it is answered, not allowed. Null for a permission. */
+  questions: QuestionView[] | null;
+  /** The answers picked on a display, as numbers of the options per question; null until one was sent. */
+  choices: number[][] | null;
+  /** How the session handles permissions, which can give an answer more weight; null until known. */
+  mode: SessionMode | null;
   mcpServer: string | null;
   receivedAt: number;
   /** When the hub hands the request to the app if nobody decides. */
@@ -341,7 +361,8 @@ export interface DecisionResultMessage {
   type: 'decision-result';
   id: string;
   ok: boolean;
-  reason?: 'already-decided' | 'unknown';
+  /** `invalid`: a decision on a question, or an answer that is not one of those offered. */
+  reason?: 'already-decided' | 'unknown' | 'invalid';
 }
 
 /** Where a tap opens something: the Claude desktop app, the Codex app, the default browser. */
@@ -369,10 +390,20 @@ export interface DecideMessage {
   decision: Decision;
 }
 
+/**
+ * The answers to a question: per question the numbers of the options picked, never a text. The hub takes the
+ * words from the request it holds.
+ */
+export interface AnswerMessage {
+  type: 'answer';
+  id: string;
+  choices: number[][];
+}
+
 /** Open a session in its app, or a pull request, an issue or a monitor in the default browser; the hub builds the link. */
 export interface OpenMessage {
   type: 'open';
   target: { session: string } | { repo: string; number: number } | { repo: string; issue: number } | { monitor: string };
 }
 
-export type ClientMessage = DecideMessage | OpenMessage;
+export type ClientMessage = DecideMessage | AnswerMessage | OpenMessage;

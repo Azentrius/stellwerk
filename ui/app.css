@@ -149,6 +149,48 @@ button { font: inherit; }
 }
 .card--settled :is(.card__head, .input), .card--settled :is(.card__head, .input) * { color: var(--text-disabled); }
 
+/* ---------- questions ---------- */
+/* Everything of a question is written out; a long card scrolls with the column, so Send comes after all of it.
+   An answer is a wide row with a mark, not a button like Allow. */
+.questions { display: flex; flex-direction: column; gap: var(--sp-lg); min-width: 0; }
+.question { display: flex; flex-direction: column; gap: var(--sp-sm); min-width: 0; }
+.question p { margin: 0; }
+.question__header, .question__several { color: var(--text-subtle); }
+.question__header, .question__text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.question__text { font-size: 1.1rem; font-weight: 600; }
+.option {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: var(--sp-md);
+  align-items: start;
+  min-height: 3rem;
+  padding: var(--sp-sm) var(--sp-md);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.option__mark { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 2px solid var(--text-subtle); border-radius: var(--radius-pill); }
+.option--several .option__mark { border-radius: 0.2rem; }
+.option__mark .az-icon { visibility: hidden; font-size: 0.9rem; }
+.option__words { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.option__label { font-weight: 600; }
+.option__description { color: var(--text-subtle); }
+.option[aria-pressed='true'] { border-color: var(--status-info); box-shadow: inset 0 0 0 1px var(--status-info); }
+.option[aria-pressed='true'] .option__mark { border-color: var(--status-info); color: var(--status-info); }
+.option[aria-pressed='true'] .option__mark .az-icon { visibility: visible; }
+.option:disabled { cursor: default; }
+.card__note { margin: 0; }
+.card__note .az-label { white-space: normal; }
+.card__line .az-label { flex: none; }
+.card--question .card__actions { grid-template-columns: 2fr 1fr; }
+/* A question stays for minutes: it pulses for a while, then keeps a frame. */
+.card--question.card--remind { animation-iteration-count: 12; box-shadow: 0 0 0 2px var(--status-info); }
+.card--settled .option:not([aria-pressed='true']) * { color: var(--text-disabled); }
+
 /* ---------- the tool input ---------- */
 .input { display: flex; flex-direction: column; gap: var(--sp-sm); min-width: 0; }
 .input__field { display: flex; gap: var(--sp-sm); margin: 0; min-width: 0; }

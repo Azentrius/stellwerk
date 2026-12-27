@@ -1,5 +1,5 @@
-// The cards in "waiting for you": one per permission request, the oldest on top. Cards are kept by id and
-// updated in place, so an opened fold stays open. Allow counts only for what the person saw: a command longer
+// The cards in "waiting for you": one per permission request or question, permissions first, then the oldest on top.
+// Cards are kept by id and updated in place, so an opened fold stays open. Allow counts only for what the person saw: a command longer
 // than its box has to be read to its end first, and a card that has only just come under the finger takes no
 // tap.
 //
@@ -7,10 +7,12 @@
 
 import type { Decision, PermissionView } from '../../src/shared/protocol.js';
 import { naming, providerName } from './naming.ts';
-import { el, fadeWhileMore, icon } from './dom.ts';
+import { el, fadeWhileMore, icon, label } from './dom.ts';
 import type { Texts } from './i18n.ts';
 import { leadingRequest } from './leading.ts';
 import { reminds } from './due.ts';
+import { Questions } from './question.ts';
+import { answerNote, questionState } from './states.ts';
 import { duration } from './time.ts';
 import { renderToolInput } from './tool-input.ts';
 import { visible } from './visible.ts';
@@ -25,7 +27,12 @@ interface Card {
   bar: HTMLElement;
   outcome: HTMLElement;
   buttons: HTMLButtonElement[];
+  /** The card's main button: Allow, or Send below questions. */
   allow: HTMLButtonElement;
+  /** What the agent asks; null for a permission. */
+  questions: Questions | null;
+  /** Below the questions: what an answer means for what the agent may do. */
+  note: HTMLElement;
   /** Whose agent and the project, and the third button's word: both differ for Codex' command line. */
   project: HTMLElement;
   appLabel: Text;
@@ -47,6 +54,7 @@ export class QueueView {
   private readonly list: HTMLElement;
   private readonly texts: Texts;
   private readonly onDecide: (id: string, decision: Decision) => void;
+  private readonly onAnswer: (id: string, choices: number[][]) => void;
   /** A tap on a card that had only just come there: it did nothing, which the display says. */
   private readonly onTooSoon: () => void;
   private readonly cards = new Map<string, Card>();
@@ -54,10 +62,17 @@ export class QueueView {
   /** When the last press on a card began. */
   private pressedAt = 0;
 
-  constructor(list: HTMLElement, texts: Texts, onDecide: (id: string, decision: Decision) => void, onTooSoon: () => void) {
+  constructor(
+    list: HTMLElement,
+    texts: Texts,
+    onDecide: (id: string, decision: Decision) => void,
+    onAnswer: (id: string, choices: number[][]) => void,
+    onTooSoon: () => void,
+  ) {
     this.list = list;
     this.texts = texts;
     this.onDecide = onDecide;
+    this.onAnswer = onAnswer;
     this.onTooSoon = onTooSoon;
     list.addEventListener('pointerdown', (event) => (this.pressedAt = event.timeStamp), { passive: true });
     list.addEventListener('click', (event) => this.onClick(event));
@@ -84,7 +99,8 @@ export class QueueView {
         if (view.outcome === null) added.push(view.id);
       }
       card.view = view;
-      if (view.outcome !== null) card.busy = false;
+      // Without the hub nobody knows whether the tap arrived; if it did, the next state says so.
+      if (view.outcome !== null || !this.connected) card.busy = false;
       this.refresh(card);
       if (this.list.children[position] !== card.root) this.list.insertBefore(card.root, this.list.children[position] ?? null);
     });
@@ -177,12 +193,14 @@ export class QueueView {
 
   private enable(card: Card): void {
     const off = card.view.outcome !== null || card.busy || !this.connected;
-    for (const button of card.buttons) button.disabled = off || (button === card.allow && card.unread);
+    const wait = card.unread || card.questions?.complete() === false;
+    for (const button of card.buttons) button.disabled = off || (button === card.allow && wait);
+    card.questions?.enable(!off);
   }
 
   private createCard(view: PermissionView): Card {
     const t = this.texts;
-    const root = el('article', 'az-card card');
+    const root = el('article', view.questions ? 'az-card card card--question' : 'az-card card');
     root.dataset.id = view.id;
 
     // As in the agents column: the session's name on top, the project below.
@@ -190,18 +208,22 @@ export class QueueView {
     const head = el('header', 'card__head');
     const line = el('p', 'card__line');
     const wait = el('span', 'card__wait');
-    line.append(el('span', 'card__name', name), el('span', 'card__sep', '·'), el('span', 'card__tool', view.tool), wait);
+    const what = view.questions ? label(questionState(t)) : el('span', 'card__tool', view.tool);
+    line.append(el('span', 'card__name', name), el('span', 'card__sep', '·'), what, wait);
     head.append(line);
     const projectLine = el('p', 'card__project');
     head.append(projectLine);
-    const input = renderToolInput(view.tool, view.input, view.mcpServer, t);
+    const questions = view.questions ? new Questions(view.questions, t) : null;
+    const input = questions?.root ?? renderToolInput(view.tool, view.input, view.mcpServer, t);
     const code = input.querySelector<HTMLElement>(':scope > .code');
     const more = el('button', 'card__more');
     more.type = 'button';
     more.hidden = true;
     more.append(icon('angle-down'), document.createTextNode(t.readOn));
     code?.after(more);
-    root.append(head, input);
+    const note = el('p', 'card__note');
+    note.hidden = questions === null;
+    root.append(head, input, note);
 
     const hold = el('div', 'card__hold');
     const bar = el('span', 'card__hold-bar');
@@ -211,13 +233,16 @@ export class QueueView {
     // Allow is the card's main action; deny and leaving it to the app are outlined. All start outlined:
     // update fills the Allow of the oldest open request only.
     const actions = el('div', 'card__actions');
-    const buttons = (
-      [
-        ['allow', t.allow, 'check'],
-        ['deny', t.deny, 'times'],
-        ['app', t.inApp, 'external-link-alt'],
-      ] as const
-    ).map(([decision, text, iconName]) => {
+    const choices = [
+      ['allow', t.allow, 'check'],
+      ['deny', t.deny, 'times'],
+      ['app', t.inApp, 'external-link-alt'],
+    ] as const;
+    const answers = [
+      ['answer', t.send, 'check'],
+      ['app', t.inApp, 'external-link-alt'],
+    ] as const;
+    const buttons = (questions ? answers : choices).map(([decision, text, iconName]) => {
       const button = el('button', 'az-btn az-btn--secondary btn');
       button.type = 'button';
       button.dataset.decision = decision;
@@ -230,8 +255,8 @@ export class QueueView {
     const foot = el('div', 'card__foot');
     foot.append(actions, outcome);
     root.append(foot);
-    const appLabel = buttons[2]!.lastChild as Text;
-    return { view, root, wait, bar, outcome, buttons, allow: buttons[0]!, busy: false, project: projectLine, appLabel, code, more, read: false, unread: false, steadyAt: 0 };
+    const appLabel = buttons.at(-1)!.lastChild as Text;
+    return { view, root, wait, bar, outcome, buttons, allow: buttons[0]!, questions, note, busy: false, project: projectLine, appLabel, code, more, read: false, unread: false, steadyAt: 0 };
   }
 
   private refresh(card: Card): void {
@@ -240,7 +265,10 @@ export class QueueView {
     const { project } = naming(card.view.project, card.view.title, card.view.sessionId);
     card.project.textContent = visible([providerName(card.view.provider, card.view.terminal, t), project].filter(Boolean).join(' · '));
     card.appLabel.data = card.view.terminal ? t.inTerminal : t.inApp;
+    // The mode can change while the question stands.
+    if (card.questions) card.note.replaceChildren(label(answerNote(card.view.mode, t)));
     const settled = card.view.outcome !== null;
+    if (settled) card.questions?.set(card.view.choices ?? []);
     card.root.classList.toggle('card--settled', settled);
     if (settled) card.root.classList.remove('card--remind');
     card.outcome.textContent = settled ? this.texts.outcome[card.view.outcome!] : '';
@@ -268,13 +296,18 @@ export class QueueView {
       card.code!.scrollBy({ top: card.code!.clientHeight - 2 * line });
       return;
     }
-    if (!button.dataset.decision) return;
+    if (!button.dataset.decision && !button.dataset.option) return;
     // A key presses the button that has the focus, wherever it is by now; a finger what is under it.
     if (event.detail > 0 && this.pressedAt < card.steadyAt) return this.onTooSoon();
+    if (button.dataset.option) {
+      card.questions?.pick(button);
+      return this.enable(card);
+    }
     this.measure(card);
     if (button.disabled) return;
     card.busy = true;
     this.refresh(card);
-    this.onDecide(card.view.id, button.dataset.decision as Decision);
+    if (button === card.allow && card.questions) this.onAnswer(card.view.id, card.questions.choices());
+    else this.onDecide(card.view.id, button.dataset.decision as Decision);
   }
 }
