@@ -1,20 +1,17 @@
 // The agents and the waiting column in a real Edge at the display's 1920×720: with more than fit, each
 // scrolls by mouse wheel, finger and keyboard to its last entry, which can then be read in full, and keeps
-// its place while the display updates; the column titles and GitHub's line stay in place; the Allow of a
+// its place while the display updates; the column titles and the lines at the foot stay in place; the Allow of a
 // card far down can be reached and pressed by finger and by keyboard; the line of the sessions at rest keeps
 // the focus while the column is drawn anew, and Enter, Space and a press held over a render open and close
 // it once each; below two alerts in the status
-// column, the hardware values and the plans' usage scroll the same way, the clock and the alerts staying in
-// place; with only a few nothing scrolls and nothing moves; the decisions of the last day wait folded at the
+// column, the hardware values and the plans' usage scroll the same way, the clock staying in place; with only a few nothing scrolls and nothing moves; the decisions of the last day wait folded at the
 // foot of the waiting column, a click or Enter opens and closes them, open they lie over the requests without
 // moving them, and a new request folds them; a press held over a render on the button in a session's
 // details, on a session waiting for an answer and on a pull request has the hub open it, once, and the
-// display says where (the hubs here only write down what they would open); Dependabot's pull requests of a
-// repository stand behind one line, which a press, Enter and Space open and close, and one of them opens;
-// a conflict and a draft are icons in front of the title; characters that hide or turn text are written out
-// wherever a session's data shows, and a command keeps its order; a command longer than its box says that it
-// goes on, and Allow waits until its end was in view; a decided card keeps its place and its height, and a
-// tap on a card in the moment it moves up does nothing. Isolated hubs with made-up tokens;
+// display says where (the hubs here only write down what they would open); while a card waits, the pull requests
+// stand behind a line at the foot, which opens them over the cards, one of the two lists at a time, and without
+// a card they show by themselves; Dependabot's stand behind one line, which a press, Enter and Space open and
+// close, and one of them opens; a conflict and a draft are said in words. Isolated hubs with made-up tokens;
 // sessions, requests and the plans' usage come as hook events, earlier decisions from the audit log, the
 // answers of GitHub and LibreHardwareMonitor are made up here, nothing goes online. Needs the display built
 // (npm run build) and Edge.
@@ -41,23 +38,23 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const AGENTS: ListSpec = {
   list: '#agents',
   entries: '.agent',
-  parts: ['.entry__name', '.az-label'],
+  parts: ['.entry__name', '.agent__state', '.az-label'],
   name: '.entry__name',
   fixed: { title: 'agents-title' },
 };
-/** Below the hub's state in the status column: its hints, then hardware and the plans' usage. */
+/** Below the clock in the status column: the hub's hints, then hardware and the plans' usage. */
 const STATUS: ListSpec = {
   list: '#status-details',
   entries: '.log-state:not([hidden]), .gauge',
   parts: ['.gauge__label', '.gauge__load'],
   fade: 'status-details--more',
-  fixed: { clock: 'clock', hub: 'hub-state', lastEvent: 'last-event' },
+  fixed: { clock: 'clock' },
 };
 const WAITING: ListSpec = {
   list: '#waiting-list',
   entries: '.card, .entry',
   fade: 'waiting--more',
-  fixed: { title: 'waiting-title', github: 'github-state' },
+  fixed: { title: 'waiting-title', pulls: 'pulls-toggle' },
 };
 
 // ---------- GitHub, made up ----------
@@ -283,9 +280,9 @@ try {
     );
 
   await openDisplay(browser, many.startFile);
-  await until('the display shows all sessions, requests, answers and pull requests', async () => {
+  await until('the display shows all sessions, requests and answers', async () => {
     const [agents, waiting] = await Promise.all([measure(browser, AGENTS), measure(browser, WAITING)]);
-    return agents.entries.length === sessions && waiting.entries.length === COUNTS.cards + COUNTS.answers + 8;
+    return agents.entries.length === sessions && waiting.entries.length === COUNTS.cards + COUNTS.answers;
   });
   await screenshot(browser, shots, 'columns-top');
 
@@ -331,7 +328,7 @@ try {
   const line = () =>
     browser.call<{ text: string; inView: boolean; box: Box } | null>(
       `() => {
-      const node = document.querySelector('.resting__toggle');
+      const node = document.querySelector('.resting .fold-line');
       if (!node || node.closest('[hidden]')) return null;
       const r = node.getBoundingClientRect();
       const list = document.querySelector('#agents').getBoundingClientRect();
@@ -340,7 +337,7 @@ try {
     }`,
     );
   let rest = await line();
-  check(rest?.inView === true && /^10 (more at rest|weitere ruhen)$/.test(rest.text), `the ten sessions at rest wait behind one line at the foot ("${rest?.text}")`);
+  check(rest?.inView === true && /^10 (ended or at rest|beendet oder in Ruhe)$/.test(rest.text), `the ten sessions at rest wait behind one line at the foot ("${rest?.text}")`);
   check(g.entries.every((e) => !/Ruht \d/.test(e.text)), 'none of them stands on its own');
   await tap(browser, (rest!.box.left + rest!.box.right) / 2, (rest!.box.top + rest!.box.bottom) / 2);
   g = await until('a tap opens the line', async () => {
@@ -349,7 +346,7 @@ try {
   });
   check(g.entries.slice(-RESTING).every((e) => /Ruht \d/.test(e.text)), 'a tap opens it: the ten show below it');
   rest = await line();
-  check(/^(Hide the 10 at rest|10 ruhende ausblenden)$/.test(rest?.text ?? ''), `its word says how to close it ("${rest?.text}")`);
+  check(/^(Hide those ended or at rest|Beendete und ruhende ausblenden)$/.test(rest?.text ?? ''), `its word says how to close it ("${rest?.text}")`);
   g = (await scrollWith(browser, AGENTS, swipe(browser, 300), 'end')).g;
   check(lastReadable(g), 'a finger reaches the last one at rest');
   g = (await scrollWith(browser, AGENTS, swipe(browser, -300), 'start')).g;
@@ -369,7 +366,7 @@ try {
   const resting = () =>
     browser.call<{ focused: boolean; expanded: string | null; text: string; shown: number; scrollTop: number; clicks: number }>(
       `() => {
-      const node = document.querySelector('.resting__toggle');
+      const node = document.querySelector('.resting .fold-line');
       const names = [...document.querySelectorAll('#agents .agent .entry__name')].filter((n) => n.getClientRects().length > 0);
       return {
         focused: document.activeElement === node,
@@ -381,8 +378,8 @@ try {
       };
     }`,
     );
-  const isOpen = (s: Awaited<ReturnType<typeof resting>>) => s.expanded === 'true' && s.shown === RESTING && /^(Hide the 10 at rest|10 ruhende ausblenden)$/.test(s.text);
-  const isClosed = (s: Awaited<ReturnType<typeof resting>>) => s.expanded === 'false' && s.shown === 0 && /^10 (more at rest|weitere ruhen)$/.test(s.text);
+  const isOpen = (s: Awaited<ReturnType<typeof resting>>) => s.expanded === 'true' && s.shown === RESTING && /^(Hide those ended or at rest|Beendete und ruhende ausblenden)$/.test(s.text);
+  const isClosed = (s: Awaited<ReturnType<typeof resting>>) => s.expanded === 'false' && s.shown === 0 && /^10 (ended or at rest|beendet oder in Ruhe)$/.test(s.text);
   /** Waits until the line is open or closed, then a little longer, so a second activation would show. */
   const becomes = async (want: (s: Awaited<ReturnType<typeof resting>>) => boolean, what: string) => {
     await until(what, async () => want(await resting()));
@@ -396,7 +393,7 @@ try {
     return { renders: await count(), s: await resting() };
   };
   const SPACE = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 };
-  await browser.evaluate("window.__restingClicks = 0; document.querySelector('.resting__toggle').addEventListener('click', () => window.__restingClicks++)");
+  await browser.evaluate("window.__restingClicks = 0; document.querySelector('.resting .fold-line').addEventListener('click', () => window.__restingClicks++)");
 
   // Every session is a tab stop of its own (a tap or a key opens its details), so the way is long.
   await browser.evaluate("document.activeElement?.blur(); document.querySelector('#agents').focus()");
@@ -451,11 +448,11 @@ try {
   }
 
   // A session at rest that reports again: the count follows, it stands on its own, the focus stays.
-  await browser.evaluate("document.querySelector('.resting__toggle').focus()");
+  await browser.evaluate("document.querySelector('.resting .fold-line').focus()");
   await hook(many.hub.port, many.token, 'rest-05', { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
   s = await until('the session that reported leaves the line', async () => {
     const now = await resting();
-    return /^9 (more at rest|weitere ruhen)$/.test(now.text) ? now : null;
+    return /^9 (ended or at rest|beendet oder in Ruhe)$/.test(now.text) ? now : null;
   });
   const order = await browser.call<{ woken: number; line: number }>(
     `() => {
@@ -536,19 +533,19 @@ try {
   await until('and Enter closes them', async () => (await session())?.terms.length === 0);
   check(true, 'Enter opens and closes them as well');
 
-  // ---------- the waiting column: cards, answers in the app, pull requests ----------
+  // ---------- the waiting column: cards and answers in the app; the pull requests behind their line ----------
   g = await settled(browser, WAITING);
   check(g.max > 200 && g.more, `${g.entries.length} cards and entries are more than fit (${Math.round(g.max)} px more), the bottom fades out`);
-  check(shown(g), "the column's title and GitHub's line are shown, outside the list");
+  check(shown(g), "the column's title and the pull requests' line are shown, outside the list");
   check(g.overflowX <= 0, 'nothing runs out of the waiting column to the side');
 
   const waitingByWheel = await scrollWith(browser, WAITING, wheel(browser, 120), 'end');
   g = waitingByWheel.g;
   await screenshot(browser, shots, 'columns-bottom');
   check(g.scrollTop >= g.max - 1, `the mouse wheel scrolls the waiting column to the end (${Math.round(g.scrollTop)} of ${Math.round(g.max)} px)`);
-  check(lastReadable(g), 'then the last pull request can be read in full: no fade over it');
+  check(lastReadable(g), 'then the last answer can be read in full: no fade over it');
   check(waitingByWheel.read.size === g.entries.length, `on the way every card and entry could be read (${waitingByWheel.read.size} of ${g.entries.length})`);
-  check(shown(g), "the title and GitHub's line are still shown");
+  check(shown(g), "the title and the pull requests' line are still shown");
 
   renders = await countRenders(browser, WAITING.list);
   await pause(2500);
@@ -608,7 +605,7 @@ try {
     g.entries[0]!.classes.includes('log-state') && g.entries[1]!.classes.includes('log-state') && g.entries[0]!.readable,
     'the alerts come first, the first one in view in full',
   );
-  check(shown(g), 'the clock, the hub and its last event are shown, outside');
+  check(shown(g), 'the clock is shown, outside');
   const statusByWheel = await scrollWith(browser, STATUS, wheel(browser, 120), 'end');
   g = statusByWheel.g;
   await screenshot(browser, shots, 'status-bottom');
@@ -617,7 +614,7 @@ try {
   const room = await browser.call<number>(`(selector, parts) => { const list = document.querySelector(selector); const right = list.getBoundingClientRect().left + list.clientLeft + list.clientWidth; return Math.min(...[...list.querySelectorAll(parts)].map((n) => right - n.getBoundingClientRect().right)); }`, STATUS.list, '.gauge__percent, .gauge__extra');
   check(room >= 7.5, `the values keep room to the scroll bar (${Math.round(room)} px)`);
   check(statusByWheel.read.size === g.entries.length, `on the way both alerts and every gauge could be read (${statusByWheel.read.size} of ${g.entries.length})`);
-  check(shown(g), 'the clock, the hub and its last event are still shown');
+  check(shown(g), 'the clock is still shown');
   renders = await countRenders(browser, STATUS.list);
   await pause(2500);
   after = await measure(browser, STATUS);
@@ -646,7 +643,7 @@ try {
   await openDisplay(browser, few.startFile);
   await until('the display shows the few', async () => {
     const [agents, waiting, status] = await Promise.all([measure(browser, AGENTS), measure(browser, WAITING), measure(browser, STATUS)]);
-    return agents.entries.length === 5 && waiting.entries.length === 3 && status.entries.length >= 6;
+    return agents.entries.length === 5 && waiting.entries.length === 2 && status.entries.length >= 6;
   });
   await screenshot(browser, shots, 'columns-few');
   const quiet: Array<[string, ListSpec]> = [
@@ -687,19 +684,18 @@ try {
       where: string;
     }>(
       `() => {
-      const section = document.querySelector('#decisions');
       const button = document.querySelector('#decisions-toggle');
       const list = document.querySelector('#decisions-list');
       const shown = [...list.querySelectorAll('.decision')].filter((n) => n.getClientRects().length > 0);
       const r = button.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       const column = document.querySelector('.col--waiting').getBoundingClientRect();
-      const area = document.querySelector('#waiting-list').getBoundingClientRect();
+      const area = document.querySelector('.main').getBoundingClientRect();
       const github = document.querySelector('#github-state');
       const l = list.getBoundingClientRect();
       const middle = shown.length > 0 ? document.elementFromPoint(l.left + l.width / 2, l.top + l.height / 2) : null;
       return {
-        hidden: section.hidden,
+        hidden: button.hidden,
         expanded: button.getAttribute('aria-expanded'),
         text: button.textContent,
         names: shown.map((n) => n.querySelector('.entry__name').textContent),
@@ -740,7 +736,7 @@ try {
   check(folded.first && folded.labels.every((l) => l !== ''), 'each with how it ended, the newest in view');
   check(folded.overCards && folded.onTop, `open, they lie over the requests, from the line upwards, inside the column (${folded.where})`);
   check(folded.cards.length === cardsBefore.length && folded.cards.every((top, i) => Math.abs(top - cardsBefore[i]!) < 0.5), 'the requests below them keep their place');
-  check(shown(await measure(browser, STATUS)), 'the clock, the hub and its last event stay shown');
+  check(shown(await measure(browser, STATUS)), 'the clock stays shown');
   const redrawn = await countRenders(browser, '#decisions-list');
   await pause(2500);
   folded = await decisions();
@@ -838,6 +834,8 @@ try {
   await until('its details open', async () => (await browser.call<string | null>(`(s) => document.querySelector(s)?.getAttribute('aria-expanded') ?? null`, agent('agent-02'))) === 'true');
   check((await boxOf(`${agent('agent-02')} .agent__open`)) === null, 'a session the app gave no id to has no button to open it');
   await click((await boxOf(agent('agent-02')))!);
+  // Those below it move up as it closes.
+  await until('its details close again', async () => (await browser.call<string | null>(`(s) => document.querySelector(s)?.getAttribute('aria-expanded') ?? null`, agent('agent-02'))) === 'false');
   // One of the app: its details end with the button, which a press held over a render still presses.
   await click((await until('the first session is in view', () => boxOf(agent('agent-01'))))!);
   const openButton = await until('its details show the button', () => boxOf(`${agent('agent-01')} .agent__open`));
@@ -858,6 +856,36 @@ try {
   await until('the waiting session is opened', async () => opened.length === 2);
   check(opened[1] === 'claude://claude.ai/epitaxy/local_check-asking-01', `a press on one waiting for an answer opens it where the answer is given (${opened[1]})`);
   await pause(1100);
+  // While a card waits, the pull requests stand behind their line; it opens them over the cards, and closes the decisions.
+  const pullsLine = () =>
+    browser.call<{ text: string; expanded: string | null; shown: number; box: Box; decisions: string | null; cards: number[] }>(
+      `() => {
+      const button = document.querySelector('#pulls-toggle');
+      const r = button.getBoundingClientRect();
+      return {
+        text: button.textContent,
+        expanded: button.getAttribute('aria-expanded'),
+        shown: [...document.querySelectorAll('#pulls .pull')].filter((n) => n.getClientRects().length > 0).length,
+        box: { top: r.top, bottom: r.bottom, left: r.left, right: r.right },
+        decisions: document.querySelector('#decisions-toggle').getAttribute('aria-expanded'),
+        cards: [...document.querySelectorAll('#waiting-list .card, #waiting-list .entry')].map((n) => n.getBoundingClientRect().top),
+      };
+    }`,
+    );
+  await browser.evaluate("document.querySelector('#waiting-list').scrollTop = 0");
+  let pullsShown = await pullsLine();
+  check(/^1 (pull request|Pull Request)$/.test(pullsShown.text) && pullsShown.expanded === 'false' && pullsShown.shown === 0, `while a card waits, the pull requests stand behind one line ("${pullsShown.text}")`);
+  const cardsAt = pullsShown.cards;
+  await click((await decisions()).box);
+  await until('the decisions are open', async () => (await pullsLine()).decisions === 'true');
+  await click(pullsShown.box);
+  pullsShown = await until('a click opens the pull requests', async () => {
+    const now = await pullsLine();
+    return now.expanded === 'true' && now.shown === 1 ? now : null;
+  });
+  check(pullsShown.decisions === 'false', 'a click opens them and folds the decisions: one list at a time');
+  check(pullsShown.cards.every((top, i) => Math.abs(top - cardsAt[i]!) < 0.5), 'the cards below keep their place');
+  await screenshot(browser, shots, 'pulls-open');
   const pull = await until('the pull request is in view', () => boxOf('#pulls .entry--tappable'));
   await pressOverRender(pull, '#pulls');
   await until('the pull request is opened', async () => opened.length === 3);
@@ -869,52 +897,45 @@ try {
   check(/^https:\/\/github\.com\/example\/[a-z-]+\/pull\/\d+$/.test(opened[2]!), `a press on a pull request opens it in the browser (${opened[2]})`);
 
   // ---------- Dependabot's updates: one line, which a press opens in place, and one of them opens ----------
-  // A line's marks: their names, whether they stand in front of the title's text, and how many labels it has.
-  type Marks = { names: string; inFront: boolean; labels: number };
+  type Line = { name: string; icon: string; words: string; labels: number };
   const updates = () =>
-    browser.call<{ text: string; marks: Marks; expanded: string | null; nested: string[]; nestedMarks: Marks[]; focused: boolean } | null>(
+    browser.call<{ line: Line; expanded: string | null; nested: Line[]; focused: boolean } | null>(
       `() => {
       const line = document.querySelector('#pulls .pull--updates');
       if (!line) return null;
-      const marks = (entry) => {
-        const name = entry.querySelector('.entry__name');
-        const text = document.createRange();
-        text.selectNodeContents([...name.childNodes].find((n) => n.nodeType === Node.TEXT_NODE));
-        const shown = [...name.querySelectorAll(':scope > .pull__mark')];
-        return {
-          names: shown.map((m) => m.getAttribute('aria-label')).join(' '),
-          inFront: shown.every((m) => m.getBoundingClientRect().right <= text.getBoundingClientRect().left),
-          labels: entry.querySelectorAll('.az-label').length,
-        };
-      };
-      const nested = [...document.querySelectorAll('#pulls .pull--nested')];
+      const read = (entry) => ({
+        name: entry.querySelector('.entry__name').textContent,
+        icon: entry.querySelector('.entry__icon').getAttribute('aria-label'),
+        words: entry.querySelector('.entry__details').textContent,
+        labels: entry.querySelectorAll('.az-label').length,
+      });
       return {
-        text: line.querySelector('.entry__name').textContent,
-        marks: marks(line),
+        line: read(line),
         expanded: line.getAttribute('aria-expanded'),
-        nested: nested.map((n) => n.querySelector('.entry__name').textContent),
-        nestedMarks: nested.map(marks),
+        nested: [...document.querySelectorAll('#pulls .pull--nested')].map(read),
         focused: document.activeElement === line,
       };
     }`,
     );
-  const marked = (marks: Marks | undefined, names: RegExp) => !!marks && names.test(marks.names) && marks.inFront && marks.labels === 0;
   fewUpdates = 2;
   let updatesLine = await until('the updates line is there', updates);
   check(
-    /^(2 dependency updates|2 Abhängigkeits-Updates)$/.test(updatesLine.text) && updatesLine.expanded === 'false' && updatesLine.nested.length === 0,
-    `Dependabot's two stand behind one line, closed ("${updatesLine.text}")`,
+    /^(2 dependency updates|2 Abhängigkeits-Updates)$/.test(updatesLine.line.name) && updatesLine.expanded === 'false' && updatesLine.nested.length === 0,
+    `Dependabot's two stand behind one line, closed ("${updatesLine.line.name}")`,
   );
-  check(marked(updatesLine.marks, /^(Conflict|Konflikt)$/), `the line's conflict is an icon in front of its text, no label (${JSON.stringify(updatesLine.marks)})`);
+  check(
+    /^(Conflict|Konflikt)$/.test(updatesLine.line.icon) && /^1 (project|Projekt) · .+ · (Conflict|Konflikt)$/.test(updatesLine.line.words) && updatesLine.line.labels === 0,
+    `the line says its conflict as an icon and in words, no label (${JSON.stringify(updatesLine.line)})`,
+  );
   await pressOverRender((await boxOf('#pulls .pull--updates'))!, '#pulls');
   updatesLine = await until('a press opens it', async () => {
     const now = await updates();
     return now?.expanded === 'true' && now.nested.length === 2 ? now : null;
   });
-  check(updatesLine.nested.join(', ') === 'Bump package 1, Bump package 2' && updatesLine.focused, `a press held over a render opens it once: ${updatesLine.nested.join(', ')} below it, the focus on the line`);
+  check(updatesLine.nested.map((n) => n.name).join(', ') === 'Bump package 1, Bump package 2' && updatesLine.focused, `a press held over a render opens it once: ${updatesLine.nested.map((n) => n.name).join(', ')} below it, the focus on the line`);
   check(
-    marked(updatesLine.nestedMarks[0], /^$/) && marked(updatesLine.nestedMarks[1], /^(Conflict Draft|Konflikt Entwurf)$/),
-    `a draft with a conflict has both marks as icons in front of its title, the others none (${JSON.stringify(updatesLine.nestedMarks)})`,
+    /^shop-api #300 · [^·]+$/.test(updatesLine.nested[0]!.words) && /^shop-api #301 · (Conflict · Draft|Konflikt · Entwurf) · [^·]+$/.test(updatesLine.nested[1]!.words),
+    `a draft with a conflict says both, the other neither (${updatesLine.nested.map((n) => n.words).join('; ')})`,
   );
   await press(browser, 'Enter', 13, '\r');
   await until('Enter closes it', async () => (await updates())?.nested.length === 0);
@@ -928,151 +949,24 @@ try {
   check(opened[3] === 'https://github.com/example/shop-api/pull/300', `a press on one of them opens it in the browser (${opened[3]})`);
   check((await updates())?.expanded === 'true', 'the line stays open');
 
-  // ---------- characters that hide or turn text are written out, wherever they come from ----------
-  const turned = '\u202eturned\u202c\u200b';
-  const odd = { session_title: `Title ${turned}`, cwd: `C:\\Projects\\odd ${turned}` };
-  await hook(few.hub.port, few.token, 'odd-02', { ...odd, hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: `Which ${turned}?` }] } });
-  const command = `echo \u05d0 \u05d1 c ${turned}`;
-  const oddCard = hook(few.hub.port, few.token, 'odd-01', {
-    ...odd,
-    hook_event_name: 'PermissionRequest',
-    tool_name: 'Bash',
-    tool_input: { command, description: `Says ${turned}`, [`key ${turned}`]: turned },
-  });
-  const oddShown = await until('the odd card shows', () =>
-    browser.call<{ code: string; label: string; ordered: boolean; hidden: number; written: number } | null>(`() => {
-      const pre = [...document.querySelectorAll('.card .code')].find((c) => c.textContent.startsWith('echo \u05d0'));
-      if (!pre) return null;
-      const lefts = [...pre.textContent.slice(0, 10)].map((_, i) => {
-        const range = document.createRange();
-        range.setStart(pre.firstChild, i);
-        range.setEnd(pre.firstChild, i + 1);
-        return range.getBoundingClientRect().left;
-      });
-      const all = [document.body.textContent, ...[...document.querySelectorAll('[title], [aria-label]')].flatMap((e) => [e.title, e.getAttribute('aria-label') ?? ''])].join(' ');
+  // ---------- without a card the pull requests show by themselves, below what waits ----------
+  for (const p of few.hub.board.view().permissions) await hook(few.hub.port, few.token, p.sessionId, { hook_event_name: 'Stop' });
+  await until('the decided cards are gone', () => browser.evaluate<boolean>("document.querySelectorAll('.card').length === 0"));
+  const inline = await until('the pull requests show by themselves', () =>
+    browser.call<{ shown: number; line: boolean; below: boolean; over: boolean } | null>(`() => {
+      const shown = [...document.querySelectorAll('#pulls .pull')].filter((n) => n.getClientRects().length > 0);
+      const section = document.querySelector('#pulls-section');
+      if (shown.length === 0) return null;
       return {
-        code: pre.textContent,
-        label: pre.closest('.card').querySelector('.input__hidden')?.textContent ?? '',
-        ordered: lefts.every((left, i) => i === 0 || left > lefts[i - 1]),
-        hidden: (all.match(/[\u200b\u202a-\u202e]/g) ?? []).length,
-        written: (all.match(/‹U\\+202E›/g) ?? []).length,
+        shown: shown.length,
+        line: !document.querySelector('#pulls-toggle').hidden,
+        below: section.getBoundingClientRect().top >= document.querySelector('#waiting-list').getBoundingClientRect().bottom,
+        over: getComputedStyle(section).position === 'absolute',
       };
     }`),
   );
-  check(oddShown.code === 'echo \u05d0 \u05d1 c ‹U+202E›turned‹U+202C›‹U+200B›' && oddShown.label !== '', `a command's hidden characters are written out, and a label says so ("${oddShown.label}")`);
-  check(oddShown.ordered, 'its characters stand in the order they were sent, also in a script written from right to left');
-  check(oddShown.hidden === 0 && oddShown.written >= 8, `none is left in the page, titles, projects, questions and tooltips included (${oddShown.written} written out)`);
-  await screenshot(browser, shots, 'hidden-characters');
-  void oddCard.catch(() => '');
-
-  // ---------- a command longer than its box: Allow waits until its end was in view ----------
-  // What still waits goes first, so the next cards stand on top.
-  for (const p of few.hub.board.view().permissions) await hook(few.hub.port, few.token, p.sessionId, { hook_event_name: 'Stop' });
-  await until('the decided cards are gone', () => browser.evaluate<boolean>("document.querySelectorAll('.card').length === 0"));
-  await browser.evaluate("document.querySelector('#waiting-list').scrollTop = 0");
-  const ask = (session: string, command: string) =>
-    hook(few!.hub.port, few!.token, session, { hook_event_name: 'PermissionRequest', session_title: session, tool_name: 'Bash', tool_input: { command } });
-  interface CardState {
-    allow: Box;
-    seen: boolean;
-    off: string;
-    fades: boolean;
-    more: Box | null;
-    outcome: string;
-    top: number;
-    end: number;
-    box: Box;
-  }
-  const cardOf = (name: string) =>
-    browser.call<CardState | null>(
-      `(name) => {
-      const card = [...document.querySelectorAll('.card')].find((c) => c.querySelector('.card__name').textContent === name);
-      if (!card) return null;
-      const box = (node) => { const r = node.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
-      const seen = (node) => node.checkVisibility({ visibilityProperty: true });
-      const code = card.querySelector('.code');
-      const allow = card.querySelector('[data-decision="allow"]');
-      const more = card.querySelector('.card__more');
-      return {
-        allow: box(allow),
-        seen: seen(allow),
-        off: [...card.querySelectorAll('[data-decision]')].filter((b) => b.disabled).map((b) => b.dataset.decision).join(),
-        fades: getComputedStyle(code).maskImage !== 'none',
-        more: seen(more) ? box(more) : null,
-        outcome: card.querySelector('.card__outcome').textContent,
-        top: code.scrollTop,
-        end: code.scrollHeight - code.clientHeight,
-        box: box(code),
-      };
-    }`,
-      name,
-    );
-  const tapOn = (b: Box) => tap(browser, (b.left + b.right) / 2, (b.top + b.bottom) / 2);
-  const long = ask('Long command', `npm test${'\n'.repeat(30)}npm run publish-all`);
-  let lengthy = await until('the long command shows', () => cardOf('Long command'));
-  await pause(800);
-  const startedAt = lengthy.allow.top;
-  check(lengthy.end > 100 && lengthy.fades && lengthy.more !== null && lengthy.off === 'allow', `a command longer than its box fades out, says that it goes on, and only Allow is off (${Math.round(lengthy.end)} px below, off: ${lengthy.off})`);
-  await screenshot(browser, shots, 'long-command');
-  await tapOn(lengthy.allow);
-  await pause(300);
-  check(few.hub.board.pendingCount() === 1, 'a tap on the Allow that is off does nothing');
-  await swipe(browser, 60)({ x: (lengthy.box.left + lengthy.box.right) / 2, y: (lengthy.box.top + lengthy.box.bottom) / 2 });
-  lengthy = await until('a finger scrolls the command', async () => {
-    const now = await cardOf('Long command');
-    return now && now.top > 0 ? now : null;
-  });
-  check(lengthy.off === 'allow', `a finger scrolls the command (${Math.round(lengthy.top)} px); before its end Allow stays off`);
-  let parts = 0;
-  while (lengthy.more && parts < 20) {
-    await tapOn(lengthy.more);
-    await pause(150);
-    lengthy = (await cardOf('Long command'))!;
-    parts++;
-  }
-  check(parts > 1 && lengthy.off === '' && !lengthy.fades && lengthy.top >= lengthy.end - 4, `taps on the line below show the rest part by part (${parts}); with its end in view Allow is on`);
-  check(Math.abs(lengthy.allow.top - startedAt) < 1, 'the buttons stayed in place');
-  await screenshot(browser, shots, 'long-command-read');
-  await tapOn(lengthy.allow);
-  check(behaviorOf(await answerOf(long, 'the tap on Allow')) === 'allow', 'and a tap on it allows');
-
-  // ---------- a card that ends keeps its place; one that moves up takes no tap in that moment ----------
-  await until('the allowed card is gone', async () => (await cardOf('Long command')) === null);
-  const upper = ask('Upper card', 'npm run upper');
-  await until('the upper card shows', () => cardOf('Upper card'));
-  const lower = ask('Lower card', 'npm run lower');
-  await until('the lower card shows', () => cardOf('Lower card'));
-  const lowerAt = (await cardOf('Lower card'))!.allow.top;
-  const upperAt = (await cardOf('Upper card'))!.allow.top;
-  // The moment the upper card goes, a finger comes down where its Allow was.
-  await browser.evaluate(`(() => {
-    const queue = document.querySelector('#queue');
-    const name = (card) => card?.querySelector('.card__name').textContent;
-    new MutationObserver((_, observer) => {
-      if (name(queue.firstElementChild) !== 'Lower card') return;
-      observer.disconnect();
-      const allow = queue.firstElementChild.querySelector('[data-decision="allow"]');
-      window.__pressed = { off: allow.disabled, top: allow.getBoundingClientRect().top };
-      allow.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-      allow.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-    }).observe(queue, { childList: true });
-  })()`);
-  await hook(few.hub.port, few.token, 'Upper card', { hook_event_name: 'Stop' });
-  const ended = await until('the upper card ends', async () => {
-    const now = await cardOf('Upper card');
-    return now?.outcome ? now : null;
-  });
-  check(!ended.seen && Math.abs((await cardOf('Lower card'))!.allow.top - lowerAt) < 1, `a card that ends says so in place of its buttons ("${ended.outcome}"), and the one below does not move`);
-  await screenshot(browser, shots, 'card-ended');
-  const pressed = await until('the ended card goes', () => browser.evaluate<{ off: boolean; top: number } | null>('window.__pressed ?? null'));
-  check(!pressed.off && Math.abs(pressed.top - upperAt) < 1, 'when it goes, the next Allow stands where its own was');
-  const tooSoon = await browser.evaluate<string>("document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent");
-  await pause(300);
-  check(few.hub.board.pendingCount() === 1 && tooSoon !== '', `a tap in that moment decides nothing, and the display says so ("${tooSoon}")`);
-  await pause(500);
-  await tapOn((await cardOf('Lower card'))!.allow);
-  check(behaviorOf(await answerOf(lower, 'the second tap')) === 'allow', 'the next tap allows');
-  void upper.catch(() => '');
+  check(inline.shown >= 2 && !inline.line && inline.below && !inline.over, `without a card the pull requests show by themselves below what waits, their line is gone (${inline.shown} entries)`);
+  await screenshot(browser, shots, 'pulls-inline');
 } finally {
   await edge?.close();
   await many.hub.close();

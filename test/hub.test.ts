@@ -1085,6 +1085,26 @@ describe('sessions over a restart', () => {
   });
 });
 
+describe('the last words of a turn', () => {
+  test('reach the display, of Claude Code and of Codex, and stand in no file and no log', async () => {
+    const sessionsFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-hub-')), 'stellwerk', 'sessions.json');
+    const lines: string[] = [];
+    const { hub, port, auditFile } = await startTestHub({ sessionsFile, log: (line) => lines.push(line) });
+    const last_assistant_message = 'I looked.\n\nThe **violet** door is open.';
+    await hook(port, { hook_event_name: 'Stop', last_assistant_message }).reply;
+    const codex = { hook_event_name: 'Stop', session_id: 'codex-1', cwd: 'C:\\Projects\\web', transcript_path: 'C:\\t.jsonl', last_assistant_message };
+    await call(port, { method: 'POST', path: CODEX_HOOK_PATH, headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: codex }).reply;
+    const screen = await display(port);
+    const state = await screen.state((s) => s.sessions.length === 2);
+    assert.deepEqual(state.sessions.map((s) => s.lastWords), ['The violet door is open.', 'The violet door is open.']);
+    screen.close();
+    await hub.close();
+    assert.match(fs.readFileSync(sessionsFile, 'utf8'), /codex-1/);
+    const written = [sessionsFile, auditFile].filter((file) => fs.existsSync(file)).map((file) => fs.readFileSync(file, 'utf8'));
+    assert.doesNotMatch([...written, ...lines].join('\n'), /violet/);
+  });
+});
+
 describe('permission requests', () => {
   test('"Allow" on the display answers Claude Code with allow; a second decision is refused', async () => {
     const { port, auditFile } = await startTestHub();

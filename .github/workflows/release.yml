@@ -53,6 +53,10 @@ jobs:
         run: node tools/check-monitors.ts
       - name: Agents and waiting column in a real Edge (the last entry, a card far down by tap and key)
         run: node tools/check-columns.ts
+      - name: Permission cards in a real Edge (every tool, the buttons in view, Allow waits for the end)
+        run: node tools/check-cards.ts
+      - name: The display at a glance in a real Edge (no colour while nothing waits, newly done, last words)
+        run: node tools/check-overview.ts
       - name: Questions in a real Edge (all of it readable, picked by touch and key, what is sent)
         run: node tools/check-questions.ts
       - name: The display at rest in a real Edge (dims, what wakes it, a tap presses nothing)

@@ -4,9 +4,9 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChecksState, SessionStatus } from '../src/shared/protocol.js';
+import type { ChecksState, SessionStatus, SessionView } from '../src/shared/protocol.js';
 import { pickTexts } from '../ui/src/i18n.ts';
-import { elapsed } from '../ui/src/time.ts';
+import { ago, elapsed } from '../ui/src/time.ts';
 import { ICONS } from '../ui/src/icons.ts';
 import { modelName, naming, providerName } from '../ui/src/naming.ts';
 import { checksState, failingFor, hubState, modeState, monitorState, sessionState, state, type State } from '../ui/src/states.ts';
@@ -14,6 +14,7 @@ import { checksState, failingFor, hubState, modeState, monitorState, sessionStat
 const languages = ['en', 'de'].map((lang) => pickTexts([lang]).texts);
 const en = languages[0]!;
 const STATUSES: SessionStatus[] = ['permission', 'waiting', 'working', 'done', 'unknown', 'ended'];
+const session = (status: SessionStatus, extra: Partial<SessionView> = {}) => ({ status, waitingFor: status === 'waiting' ? ('question' as const) : null, stopped: null, background: 0, ...extra });
 const CHECKS: ChecksState[] = ['passing', 'failing', 'pending', 'none'];
 
 const FIXED_ICON = {
@@ -36,18 +37,18 @@ function assertSpoken(s: State): void {
 
 test('sessions: a finished turn says when it was stopped or left something running, without judgement', () => {
   for (const texts of languages) {
-    const stopped = sessionState('done', texts, { stopped: 'user', background: 0 });
-    const running = sessionState('done', texts, { stopped: null, background: 2 });
-    assert.deepEqual([stopped.tone, stopped.icon, running.tone, running.icon], ['neutral', 'ban', 'neutral', 'pending']);
-    assert.equal(new Set([stopped.text, running.text, sessionState('done', texts, { stopped: null, background: 0 }).text]).size, 3);
-    // While it works or waits, how the turn before ended says nothing.
-    assert.equal(sessionState('waiting', texts, { stopped: null, background: 1 }).text, texts.status.waiting);
+    const stopped = sessionState(session('done', { stopped: 'user' }), false, texts);
+    const running = sessionState(session('done', { background: 2 }), false, texts);
+    assert.deepEqual([stopped.tone, running.tone], ['neutral', 'neutral']);
+    assert.equal(new Set([stopped.text, running.text, sessionState(session('done'), false, texts).text]).size, 3);
+    // While it waits, how the turn before ended says nothing.
+    assert.equal(sessionState(session('waiting', { background: 1 }), false, texts).text, texts.waitingFor.question);
   }
 });
 
-test('modes: those in which requests pass Stellwerk by need attention, asking gets no label', () => {
+test('modes: only the one that runs everything unchecked has a label', () => {
   const tones = (['default', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions', 'auto_review'] as const).map((mode) => modeState(mode, en)?.tone);
-  assert.deepEqual(tones, [undefined, 'info', 'warning', 'warning', 'warning', 'warning', 'warning']);
+  assert.deepEqual(tones, [undefined, undefined, undefined, undefined, undefined, 'warning', undefined]);
   assert.equal(modeState(null, en), null);
 });
 
@@ -58,14 +59,15 @@ test('models read as people say them; names of another form stay as they are', (
   );
 });
 
-test('sessions: waiting for approval needs attention, waiting for you is a note, working is good', () => {
-  const tones = Object.fromEntries(STATUSES.map((status) => [status, sessionState(status, en).tone]));
-  assert.deepEqual(tones, { permission: 'warning', waiting: 'info', working: 'success', done: 'neutral', unknown: 'neutral', ended: 'neutral' });
-  assert.equal(sessionState('ended', en).icon, 'ban');
-  assert.equal(sessionState('unknown', en).icon, null);
-  assert.equal(sessionState('unknown', en).text, 'Unknown');
-  assert.equal(sessionState('done', en).icon, null);
-  assert.equal(sessionState('permission', en).text, 'Waiting for approval');
+test('sessions: in colour only what is for somebody; what works, is done or ended stays grey', () => {
+  const tones = Object.fromEntries(STATUSES.map((status) => [status, sessionState(session(status), false, en).tone]));
+  assert.deepEqual(tones, { permission: 'warning', waiting: 'info', working: 'neutral', done: 'neutral', unknown: 'neutral', ended: 'neutral' });
+  assert.deepEqual(sessionState(session('done'), true, en), { tone: 'success', icon: 'check-circle', text: 'Newly done' });
+  assert.equal(sessionState(session('unknown'), false, en).text, 'Unknown');
+  assert.deepEqual(
+    (['question', 'plan', 'input', 'permission'] as const).map((waitingFor) => sessionState(session('waiting', { waitingFor }), false, en).text),
+    [en.waitingFor.question, en.waitingFor.plan, en.waitingFor.input, en.waitingFor.permission],
+  );
 });
 
 test('checks of a pull request: passed is good, failed an error, running and none without judgement', () => {
@@ -90,8 +92,24 @@ test('every agent says whose it is, all alike, with a short time', () => {
   assert.equal(elapsed(0, languages[1]!), 'jetzt');
 });
 
-test('the hub: connected is good, disconnected an error that says how to fix it', () => {
-  assert.deepEqual(hubState(true, en), { tone: 'success', icon: 'check-circle', text: 'Hub connected' });
+test('from two days on, times are in days', () => {
+  const [h, de] = [3_600_000, languages[1]!];
+  assert.deepEqual([47 * h, 48 * h, 149 * h].map((ms) => elapsed(ms, en)), ['47 h', '2 days', '6 days']);
+  assert.deepEqual([47 * h, 48 * h, 149 * h].map((ms) => ago(ms, de)), ['vor 47 h', 'vor 2 Tagen', 'vor 6 Tagen']);
+  assert.equal(de.since(elapsed(72 * h, de)), 'seit 3 Tagen');
+});
+
+test('the titles say who waits, is newly done and works, and since when; what is none is left out', () => {
+  const de = languages[1]!;
+  assert.equal(en.agentsSummary({ waiting: 2, newlyDone: 1, working: 4 }), '2 waiting · 1 newly done · 4 working');
+  assert.equal(de.agentsSummary({ waiting: 1, newlyDone: 0, working: 1 }), '1 wartet · 1 arbeitet');
+  assert.equal(de.agentsSummary({ waiting: 0, newlyDone: 0, working: 0 }), '');
+  assert.deepEqual([de.waitingSummary(1, null), de.waitingSummary(1, '4 min'), de.waitingSummary(2, '3 Tage')], ['1', '1 · seit 4 min', '2 · am längsten seit 3 Tagen']);
+  assert.deepEqual([de.restingMore(4, 0), de.restingMore(4, 1)], ['4 beendet oder in Ruhe', '4 beendet oder in Ruhe · 1 neu fertig']);
+});
+
+test('the hub: connected says nothing, disconnected is an error that says how to fix it', () => {
+  assert.equal(hubState(true, en), null);
   assert.deepEqual(hubState(false, en), {
     title: 'Hub disconnected, reconnecting',
     fix: 'If it does not come back, start the task "Stellwerk hub" and reload the display.',
@@ -100,26 +118,23 @@ test('the hub: connected is good, disconnected an error that says how to fix it'
 
 test('every state in both languages has its icon and a word, never colour alone', () => {
   for (const texts of languages) {
-    for (const status of STATUSES) assertSpoken(sessionState(status, texts));
+    for (const status of STATUSES) for (const newlyDone of [false, true]) assertSpoken(sessionState(session(status), newlyDone, texts));
     for (const checks of CHECKS) assertSpoken(checksState(checks, texts));
-    const connected = hubState(true, texts);
-    assert.ok(!('fix' in connected), 'a state, not a problem');
-    assertSpoken(connected);
     for (const reason of Object.values(texts.waitingFor)) assertSpoken(state('info', reason));
     for (const status of ['down', 'pending'] as const) assertSpoken(monitorState(status, texts));
-    assertSpoken(state('success', texts.monitorsUp(35)));
   }
 });
 
 test('monitors: down is an error, pending (Uptime Kuma tries again) needs attention', () => {
   assert.deepEqual(monitorState('down', en), { tone: 'danger', icon: 'exclamation-circle', text: 'Down' });
   assert.deepEqual(monitorState('pending', languages[1]!), { tone: 'warning', icon: 'exclamation-triangle', text: 'Prüft erneut' });
-  assert.equal(en.monitorsUp(35), '35 up');
-  assert.equal(languages[1]!.monitorsUp(35), '35 in Ordnung');
+  assert.deepEqual([en.monitorsUp(35, 0), en.monitorsUp(35, 1)], ['35 up', '35 others up']);
+  assert.deepEqual([languages[1]!.monitorsUp(35, 0), languages[1]!.monitorsUp(35, 1)], ['35 in Ordnung', '35 weitere in Ordnung']);
   // How long, as far as the hub saw it; nothing when it was already failing at the first answer.
   assert.equal(failingFor({ id: '1', name: 'Server', status: 'down', since: 0 }, 4 * 60_000 + 5_000, en), 'for 4 min');
   assert.equal(failingFor({ id: '1', name: 'Server', status: 'down', since: 0 }, 13_000, languages[1]!), 'seit 13 s');
   assert.equal(failingFor({ id: '1', name: 'Server', status: 'down', since: null }, 13_000, en), '');
+  assert.equal(failingFor({ id: '1', name: 'Server', status: 'down', since: 0 }, 500, languages[1]!), 'jetzt');
 });
 
 test('a session is named by its title over its project; a chat without a project shows no second line', () => {

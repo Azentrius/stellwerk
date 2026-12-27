@@ -54,12 +54,13 @@ let edge: Edge | null = null;
 try {
   edge = await openEdge(path.join(dir, 'profile'));
   const { send, evaluate } = edge;
-  const hubState = () => evaluate("document.querySelector('#hub-state')?.textContent ?? ''") as Promise<string>;
-  const connected = (text: string) => /Hub connected|Hub verbunden/.test(text);
+  const hubState = () => evaluate("document.querySelector('#hub-state:not([hidden])')?.textContent ?? ''") as Promise<string>;
+  // Connected is the normal case and says nothing: the display's state came, and no alert stands there.
+  const connected = async () => (await hubState()) === '' && ((await evaluate("(document.querySelector('#clock')?.textContent ?? '') !== '' && !document.querySelector('#agents-empty')?.hidden")) as boolean);
 
   // 1. The regular sign-in with the start file.
   await send('Page.navigate', { url: pathToFileURL(startFile).href });
-  await until('the display signs in and connects', async () => connected(await hubState()));
+  await until('the display signs in and connects', connected);
   check(true, 'signed in with the start file, connected');
   check((await evaluate('location.pathname')) === '/', 'the display lives at /, so a reload does not post again');
 
@@ -87,7 +88,7 @@ try {
 
   // 4. Back at the hub's address: the display takes its token from its own storage and connects.
   await send('Page.navigate', { url: `http://127.0.0.1:${hub.port}/` });
-  await until('the display connects again without the start file', async () => connected(await hubState()));
+  await until('the display connects again without the start file', connected);
   check(true, 'back at the hub, the display connects again');
 
   // 5. The display decides a request.

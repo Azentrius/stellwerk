@@ -1,6 +1,6 @@
-// The failing monitors in a real Edge at the display's 1920×720: with more than fit, the list scrolls by
-// mouse wheel, finger and keyboard down to the last one, which can then be read in full; the title, the
-// number up and the line of the last answer stay in place; the position holds over the display's regular
+// The failing monitors in a real Edge at the display's 1920×720: with more than fit, the status column's area
+// scrolls by mouse wheel, finger and keyboard down to the last one, which can then be read in full; the clock
+// stays in place; the position holds over the display's regular
 // renders; long names wrap instead of running out of the column; with few or no failures nothing scrolls
 // and nothing moves. An isolated hub with a made-up token and key; Uptime Kuma's answers are made up here,
 // nothing goes online. Needs the display built (npm run build) and Edge.
@@ -57,12 +57,12 @@ const kumaFetch = (async () => {
 
 // ---------- what the display shows ----------
 const MONITORS: ListSpec = {
-  list: '#monitors-failing',
+  list: '#status-details',
   entries: '.monitor',
   parts: ['.entry__name', '.az-label'],
   name: '.entry__name',
-  fade: 'monitors__failing--more',
-  fixed: { title: 'monitors-title', ok: 'monitors-ok', state: 'monitors-state' },
+  fade: 'status-details--more',
+  fixed: { clock: 'clock' },
 };
 const statusOf = (e: Entry) => (e.classes.includes('monitor--down') ? 'down' : 'pending');
 
@@ -106,8 +106,8 @@ try {
   });
   await screenshot(browser, shots, 'many-top');
   check(g.max > 200 && g.more, `${failing} failing monitors are more than fit (${Math.round(g.max)} px more), the bottom fades out`);
-  check((await count()) === `(${failing})`, `the title counts all ${failing}`);
-  check(fixedShown(g), 'title, number up and the line of the last answer are shown, outside the list');
+  check(new RegExp(`^${failing} (failing|gestört)$`).test(await count()), `the title counts all ${failing}`);
+  check(fixedShown(g), 'the clock is shown, outside the list');
   const statuses = g.entries.map(statusOf).join(' ');
   check(statuses === [...DOWN.map(() => 'down'), ...PENDING.map(() => 'pending')].join(' '), 'down before pending');
   check(
@@ -126,13 +126,13 @@ try {
     g.entries.slice(DOWN.length).every((e) => statusOf(e) === 'pending') && g.entries.at(-1)!.readable,
     'the pending monitors after the down ones end the list, the last one in view at the end',
   );
-  check(fixedShown(g), 'title, number up and the line of the last answer are still shown');
+  check(fixedShown(g), 'the clock is still shown');
   const shown = new Set(g.entries.map((e) => e.text));
   check([...DOWN, ...PENDING].every((name) => shown.has(name)), 'every failing monitor is in the list with its whole name');
   check(g.entries.every((e) => !e.clipped), 'no name is cut off: long names wrap');
   check(g.overflowX <= 0, 'nothing runs out of the column to the side');
   const room = await browser.call<number>(`(selector, parts) => { const list = document.querySelector(selector); const right = list.getBoundingClientRect().left + list.clientLeft + list.clientWidth; return Math.min(...[...list.querySelectorAll(parts)].map((n) => right - n.getBoundingClientRect().right)); }`, MONITORS.list, '.entry__time, .az-label');
-  check(room >= 11.5, `the times keep room to the scroll bar (${Math.round(room)} px: the entry's own 4 and 8 more)`);
+  check(room >= 7.5, `the times keep room to the scroll bar (${Math.round(room)} px)`);
 
   // 2. The display's regular renders (each second, and with each answer of Uptime Kuma) keep the place.
   const renders = await countRenders(browser, MONITORS.list);
@@ -148,11 +148,11 @@ try {
   let focused = false;
   for (let i = 0; i < 10 && !focused; i++) {
     await press(browser, 'Tab', 9);
-    focused = await browser.evaluate<boolean>("document.activeElement?.id === 'monitors-failing'");
+    focused = await browser.evaluate<boolean>("document.activeElement?.id === 'status-details'");
   }
   check(focused, 'Tab reaches the list');
   const ring = await browser.evaluate<{ visible: boolean; style: string; width: string }>(`(() => {
-    const list = document.querySelector('#monitors-failing');
+    const list = document.querySelector('#status-details');
     const style = getComputedStyle(list);
     return { visible: list.matches(':focus-visible'), style: style.outlineStyle, width: style.outlineWidth };
   })()`);
@@ -174,7 +174,7 @@ try {
   g = byTouch.g;
   check(g.scrollTop >= g.max - 1, 'a finger moves the list to its end');
   check(lastReadable(g), 'the last monitor can be read in full');
-  check(fixedShown(g), 'title, number up and the line of the last answer are still shown');
+  check(fixedShown(g), 'the clock is still shown');
 
   // ---------- few failures: they fit, nothing scrolls, nothing moves ----------
   scenario = 'few';
@@ -187,11 +187,17 @@ try {
   check(g.scrollbar === 0, 'no scroll bar takes room');
   check(!g.focusable, 'the list is no stop for Tab when there is nothing to scroll');
   const flush = await browser.call<number>(`(selector, parts) => { const list = document.querySelector(selector); const right = list.getBoundingClientRect().left + list.clientLeft + list.clientWidth; return Math.min(...[...list.querySelectorAll(parts)].map((n) => right - n.getBoundingClientRect().right)); }`, MONITORS.list, '.entry__time');
-  check(Math.abs(flush - 4) <= 0.5, `without a scroll bar the times stand where they did (${Math.round(flush)} px, the entry's own)`);
+  check(Math.abs(flush) <= 0.5, `without a scroll bar the times stand at the edge (${Math.round(flush)} px)`);
   const few = g.view!;
-  check(Math.abs(few.bottom - few.top - g.content) <= 1, 'the list is as high as what it holds');
-  check(g.fixed.ok!.box.top - few.bottom <= 8.5, 'the number up follows right below');
-  check(g.entries.every((e) => e.readable) && fixedShown(g), 'all three and the lines around them are shown');
+  const lines = () =>
+    browser.evaluate<{ title: Box; ok: Box; okText: string; state: boolean }>(`(() => {
+      const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+      return { title: box('monitors-title'), ok: box('monitors-ok'), okText: document.getElementById('monitors-ok').textContent, state: !document.getElementById('monitors-state').hidden };
+    })()`);
+  const around = await lines();
+  check(around.ok.top - g.entries.at(-1)!.box.bottom <= 12.5 && /^30 (others up|weitere in Ordnung)$/.test(around.okText), `the number up follows right below ("${around.okText}")`);
+  check(!around.state, 'up to date, no line says when Uptime Kuma was last asked');
+  check(g.entries.every((e) => e.readable) && fixedShown(g), 'all three are shown');
   await pause(2500);
   const later = await geometry();
   const same = (a: Box, b: Box) => Math.abs(a.top - b.top) < 0.5 && Math.abs(a.bottom - b.bottom) < 0.5;
@@ -204,11 +210,12 @@ try {
   scenario = 'none';
   g = await until('the display shows no failing monitor', async () => {
     const now = await geometry();
-    return now.entries.length === 0 && now.view === null ? now : null;
+    return now.entries.length === 0 ? now : null;
   });
   await screenshot(browser, shots, 'none');
-  check((await count()) === '' && !g.focusable, 'no count, no list, nothing to reach');
-  check(g.fixed.ok!.box.top - g.fixed.title!.box.bottom <= 12.5 && fixedShown(g), 'the number up stands right below the title');
+  check((await count()) === '' && !g.focusable, 'no count, nothing to reach');
+  const calm = await lines();
+  check(calm.ok.top - calm.title.bottom <= 12.5 && /^30 (up|in Ordnung)1 (in maintenance|in Wartung)$/.test(calm.okText), `the numbers stand right below the title ("${calm.okText}")`);
   const column = await browser.evaluate<number>("(() => { const n = document.querySelector('#monitors'); return n.scrollHeight - n.clientHeight; })()");
   check(column <= 0, 'the column has nothing to scroll');
 } finally {

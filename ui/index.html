@@ -25,37 +25,26 @@
       </section>
       <section class="col col--waiting" aria-labelledby="waiting-title">
         <h2 class="col__title" id="waiting-title"><span data-text="queueTitle"></span> <span class="count" id="waiting-count"></span></h2>
-        <div class="waiting" id="waiting-list">
-          <div class="queue" id="queue"></div>
-          <section class="answers" id="answers-section" aria-labelledby="answers-title" hidden>
-            <h3 class="section-title" id="answers-title" data-text="answersTitle"></h3>
-            <ul class="entries" id="answers"></ul>
-          </section>
-          <section class="pulls" id="pulls-section" aria-labelledby="pulls-title" hidden>
-            <h3 class="section-title" id="pulls-title" data-text="pullsTitle"></h3>
-            <ul class="entries" id="pulls"></ul>
-          </section>
-        </div>
-        <div class="az-empty all-clear" id="waiting-empty" hidden>
-          <span class="az-empty__icon" id="all-clear-icon"></span>
-          <p class="az-empty__title" data-text="allClear"></p>
-        </div>
-        <section class="decisions" id="decisions" hidden>
-          <ul class="entries decisions__list" id="decisions-list" hidden></ul>
-          <button type="button" class="decisions__toggle" id="decisions-toggle" aria-controls="decisions-list" aria-expanded="false"></button>
-        </section>
-        <div class="github-state" id="github-state" hidden></div>
-      </section>
-      <section class="col col--monitors" aria-labelledby="monitors-title">
-        <div class="monitors" id="monitors" hidden>
-          <h2 class="col__title" id="monitors-title"><span data-text="monitorsTitle"></span> <span class="count" id="monitors-count"></span></h2>
-          <div class="monitors__failing" id="monitors-failing">
-            <ul class="entries" id="monitors-down"></ul>
-            <ul class="entries" id="monitors-pending"></ul>
+        <div class="main">
+          <div class="waiting" id="waiting-list">
+            <p class="all-clear" id="waiting-empty" hidden><span class="all-clear__icon" id="all-clear-icon"></span> <span data-text="allClear"></span></p>
+            <div class="queue" id="queue"></div>
+            <section class="answers" id="answers-section" aria-labelledby="answers-title" hidden>
+              <h3 class="section-title" id="answers-title" data-text="answersTitle"></h3>
+              <ul class="entries" id="answers"></ul>
+            </section>
           </div>
-          <p class="monitors__ok" id="monitors-ok"></p>
-          <div class="monitors__state" id="monitors-state"></div>
+          <section class="pulls" id="pulls-section" aria-labelledby="pulls-title" hidden>
+            <h3 class="section-title" id="pulls-title"><span data-text="pullsTitle"></span> <span class="count" id="pulls-count"></span></h3>
+            <ul class="entries pulls__list" id="pulls"></ul>
+          </section>
+          <ul class="entries decisions__list" id="decisions-list" hidden></ul>
         </div>
+        <div class="feet">
+          <button type="button" class="fold-line" id="pulls-toggle" aria-controls="pulls-section" aria-expanded="false" hidden></button>
+          <button type="button" class="fold-line" id="decisions-toggle" aria-controls="decisions-list" aria-expanded="false" hidden></button>
+        </div>
+        <div class="github-state" id="github-state" hidden></div>
       </section>
       </div>
       <div class="page page--calendar" id="page-calendar" role="region" hidden>
@@ -81,16 +70,21 @@
       </div>
       </div>
       <aside class="col col--status">
-        <h1 class="wordmark">Stellwerk</h1>
         <p class="clock" id="clock"></p>
-        <div class="hub-state" id="hub-state"></div>
-        <p class="last-event" id="last-event"></p>
         <div class="page-tabs" id="page-tabs" role="tablist" hidden></div>
+        <div class="hub-state" id="hub-state" hidden></div>
         <div class="status-details" id="status-details">
           <div class="log-state" id="rejected-state" hidden></div>
           <div class="log-state" id="raw-log-state" hidden></div>
           <div class="log-state" id="new-release-state" hidden></div>
           <div class="log-state" id="hardware-due-state" hidden></div>
+          <section class="monitors" id="monitors" aria-labelledby="monitors-title" hidden>
+            <h2 class="section-title" id="monitors-title"><span data-text="monitorsTitle"></span> <span class="count" id="monitors-count"></span></h2>
+            <ul class="entries" id="monitors-down"></ul>
+            <ul class="entries" id="monitors-pending"></ul>
+            <p class="monitors__ok" id="monitors-ok"></p>
+            <div class="monitors__state" id="monitors-state" hidden></div>
+          </section>
           <div class="gauge-sections" id="gauge-sections">
             <section class="gauge-section" id="hardware" aria-labelledby="hardware-title" hidden>
               <h2 class="section-title" id="hardware-title" data-text="hardwareTitle"></h2>
@@ -102,7 +96,7 @@
         </div>
         <footer class="az-signature">
           <span class="az-signature__mark">Azentrius</span>
-          <span class="az-signature__meta"><span>Stellwerk {{version}}</span></span>
+          <h1 class="az-signature__meta"><span>Stellwerk {{version}}</span></h1>
         </footer>
       </aside>
     </main>

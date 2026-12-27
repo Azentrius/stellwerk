@@ -14,7 +14,6 @@ import type {
   HubView,
   PermissionOutcome,
   SessionMode,
-  SessionStatus,
   SessionView,
   UptimeKumaView,
 } from '../../src/shared/protocol.js';
@@ -54,37 +53,27 @@ export function state(tone: Tone, text: string, neutralIcon: IconName | null = n
 }
 
 /**
- * Waiting for approval needs attention: the agent stands until someone decides, and the request goes back
- * to the app when the hold time is up. Waiting for you (a question, some input, a permission open in the
- * app, or idle) has no such deadline, so it is a note. Unknown (shown since a restart of the hub, until the
- * session's next event) carries no judgement.
+ * What a session's row says about its state. In colour, as a label, only what is for somebody: a request, an
+ * answer, a turn newly done (seen.ts). What works, is done, was stopped or ended stays without judgement and is
+ * plain text in the row. A turn that is done says how it ended, when there is more to say.
  */
-const SESSION_TONE: Record<SessionStatus, Tone> = {
-  permission: 'warning',
-  waiting: 'info',
-  working: 'success',
-  done: 'neutral',
-  unknown: 'neutral',
-  ended: 'neutral',
-};
-
-/**
- * A session's state. A turn that is done says how it ended, when there is more to say: it was stopped, or
- * something still runs in the background. Neither needs anyone, so both stay without judgement.
- */
-export function sessionState(status: SessionStatus, texts: Texts, ending?: Pick<SessionView, 'stopped' | 'background'>): State {
-  if (status === 'done' && ending?.stopped) return state('neutral', texts.stopped, 'ban');
-  if (status === 'done' && ending && ending.background > 0) return state('neutral', texts.stillRunning, 'pending');
-  return state(SESSION_TONE[status], texts.status[status], status === 'ended' ? 'ban' : null);
+export function sessionState(session: Pick<SessionView, 'status' | 'waitingFor' | 'stopped' | 'background'>, newlyDone: boolean, texts: Texts): State {
+  const { status } = session;
+  if (status === 'waiting') return state('info', texts.waitingFor[session.waitingFor ?? 'question']);
+  if (status === 'permission') return state('warning', texts.waitingFor.permission);
+  if (newlyDone) return state('success', texts.newlyDone);
+  if (status === 'done' && session.stopped) return state('neutral', texts.stopped);
+  if (status === 'done' && session.background > 0) return state('neutral', texts.stillRunning);
+  return state('neutral', texts.status[status]);
 }
 
 /**
- * How a session handles permissions, as a label: planning is a note; the modes in which requests pass
- * Stellwerk by need attention. Asking is the normal case and gets none.
+ * How a session handles permissions, as a label: only for the mode that runs everything unchecked. The other
+ * modes in which requests pass Stellwerk by are a word in the session's row; the user chose them, and a colour
+ * that is always there says nothing.
  */
 export function modeState(mode: SessionMode | null, texts: Texts): State | null {
-  if (mode === null || mode === 'default') return null;
-  return state(mode === 'plan' ? 'info' : 'warning', texts.modes[mode].short);
+  return mode === 'bypassPermissions' ? state('warning', texts.modes[mode].short) : null;
 }
 
 /** What a card asks for when it is a question: never to be taken for a permission. */
@@ -118,21 +107,25 @@ export function checksState(checks: ChecksState, texts: Texts): State {
   return state(CHECKS_TONE[checks], texts.checks[checks], checks === 'pending' ? 'pending' : null);
 }
 
-/** Connected is good; disconnected is an error with a way to fix it. */
-export function hubState(connected: boolean, texts: Texts, signedIn = true): State | Problem {
+/** Disconnected is an error with a way to fix it; connected is the normal case and says nothing. */
+export function hubState(connected: boolean, texts: Texts, signedIn = true): Problem | null {
   if (!signedIn) return { title: texts.notSignedIn, fix: texts.notSignedInFix };
-  return connected ? state('success', texts.hubConnected) : { title: texts.hubDisconnected, fix: texts.hubDisconnectedFix };
+  return connected ? null : { title: texts.hubDisconnected, fix: texts.hubDisconnectedFix };
 }
 
+/** From this age on the values of a source are overdue, and its line says how old they are. */
+export const GITHUB_OVERDUE_MS = 15 * 60_000;
+export const KUMA_OVERDUE_MS = 5 * 60_000;
+
 /**
- * The GitHub line at the foot of the "waiting for you" column, below the pull requests: when GitHub was
- * last asked, or what failed and how to fix it. Null without a token.
+ * The GitHub line at the foot of the "waiting for you" column: what failed and how to fix it, or that the
+ * list is overdue. Null while all is well, and without a token.
  */
 export function githubLine(github: GitHubView | null, now: number, texts: Texts): string | Problem | null {
   if (!github) return null;
   if (github.problem) return { title: texts.github.problem[github.problem], fix: texts.github.fix[github.problem] };
   if (github.syncedAt === null) return texts.github.asking;
-  return texts.github.synced(ago(now - github.syncedAt, texts));
+  return now - github.syncedAt < GITHUB_OVERDUE_MS ? null : texts.github.synced(ago(now - github.syncedAt, texts));
 }
 
 /**
@@ -153,18 +146,20 @@ export function monitorState(status: FailingMonitor['status'], texts: Texts): St
 
 /** How long a monitor fails, as far as the hub saw it: "for 4 min"; nothing when it does not know. */
 export function failingFor(monitor: FailingMonitor, now: number, texts: Texts): string {
-  return monitor.since === null ? '' : texts.since(elapsed(now - monitor.since, texts));
+  if (monitor.since === null) return '';
+  const time = elapsed(now - monitor.since, texts);
+  return time === texts.now ? time : texts.since(time);
 }
 
 /**
- * The line below the monitors: when Uptime Kuma was last asked, or what failed and how to fix it. Null when
- * Uptime Kuma is not set up.
+ * The line below the monitors: what failed and how to fix it, or that Uptime Kuma's answer is overdue. Null
+ * while all is well, and when Uptime Kuma is not set up.
  */
 export function uptimeKumaLine(kuma: UptimeKumaView | null, now: number, texts: Texts): string | Problem | null {
   if (!kuma) return null;
   if (kuma.problem) return { title: texts.uptimeKuma.problem[kuma.problem], fix: texts.uptimeKuma.fix[kuma.problem] };
   if (kuma.updatedAt === null) return texts.uptimeKuma.asking;
-  return texts.uptimeKuma.synced(ago(now - kuma.updatedAt, texts));
+  return now - kuma.updatedAt < KUMA_OVERDUE_MS ? null : texts.uptimeKuma.synced(ago(now - kuma.updatedAt, texts));
 }
 
 /**

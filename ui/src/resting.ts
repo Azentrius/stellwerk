@@ -7,7 +7,7 @@
 
 import type { SessionView } from '../../src/shared/protocol.js';
 
-/** A session done or unknown rests after this long without an event. */
+/** A session done or unknown rests after this long without an event; one that ended rests at once. */
 export const REST_AFTER_MS = 30 * 60_000;
 
 /** The sessions that stand on their own, and those at rest; each in the order the hub gave them. */
@@ -15,7 +15,7 @@ export function splitResting(sessions: SessionView[], now: number): { active: Se
   const active: SessionView[] = [];
   const resting: SessionView[] = [];
   for (const session of sessions) {
-    const rests = (session.status === 'done' || session.status === 'unknown') && now - session.lastActivity >= REST_AFTER_MS;
+    const rests = session.status === 'ended' || ((session.status === 'done' || session.status === 'unknown') && now - session.lastActivity >= REST_AFTER_MS);
     (rests ? resting : active).push(session);
   }
   return { active, resting };

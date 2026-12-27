@@ -11,7 +11,7 @@ import { REST_AFTER_MS, splitResting } from '../ui/src/resting.ts';
 const NOW = 10 * REST_AFTER_MS;
 const session = (id: string, status: SessionStatus, idleMs: number) => ({ id, status, lastActivity: NOW - idleMs }) as SessionView;
 
-test('done and unknown sessions rest after a while without an event; the others never; the order stays', () => {
+test('done and unknown sessions rest after a while without an event, one that ended at once; the others never; the order stays', () => {
   const sessions = [
     session('working', 'working', 5 * REST_AFTER_MS),
     session('waiting', 'waiting', 5 * REST_AFTER_MS),
@@ -19,11 +19,11 @@ test('done and unknown sessions rest after a while without an event; the others 
     session('done now', 'done', REST_AFTER_MS - 1),
     session('done long', 'done', REST_AFTER_MS),
     session('unknown', 'unknown', 3 * REST_AFTER_MS),
-    session('ended', 'ended', 5 * REST_AFTER_MS),
+    session('ended', 'ended', 0),
   ];
   const { active, resting } = splitResting(sessions, NOW);
-  assert.deepEqual(active.map((s) => s.id), ['working', 'waiting', 'asking', 'done now', 'ended']);
-  assert.deepEqual(resting.map((s) => s.id), ['done long', 'unknown']);
+  assert.deepEqual(active.map((s) => s.id), ['working', 'waiting', 'asking', 'done now']);
+  assert.deepEqual(resting.map((s) => s.id), ['done long', 'unknown', 'ended']);
 });
 
 test('the line opens on a tap and closes on the next, or by itself a while after the last touch', () => {

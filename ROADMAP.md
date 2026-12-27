@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 2026-12-27. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
+As of 2026-12-28. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
 until they are decided.
 
 **Guardrails for every stage** (they keep applying):
@@ -44,7 +44,7 @@ what the closest alternatives had and Stellwerk had not.
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 12, the other parts – What each session is doing | Uses events the hub gets already, or gets the same way; touches no guardrail | small |
+| 1 | 12, the rest – Compaction, names that tell sessions apart | Uses events the hub gets the same way; touches no guardrail | small |
 | 2 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
 | 3 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
 | 4 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
@@ -266,6 +266,15 @@ there. Five fit, for the pages still to come.
 
 Done in 0.11.2 (see [CHANGELOG](CHANGELOG.md)): a newer version of the library behind the connection
 between hub and display, which fixes ways to exhaust the hub's memory or processor.
+
+---
+
+## 0.14.0 – Clear at a glance ✅
+
+Done in 0.14.0 (see [CHANGELOG](CHANGELOG.md)): the display had gained something with each version and lost its
+overview. Three columns instead of four, two lines per session, colour only for what needs you, the card's
+buttons always in view. With it parts 4 and 5 of stage 12: a session's last words, and what is newly done.
+The four rules that keep it so are in [CONTRIBUTING](CONTRIBUTING.md).
 
 ---
 
@@ -494,11 +503,12 @@ could not be reached that way anyway. Dictation into the window in front is the 
 
 Proposed on 2026-11-07, from the research of November 2026; part 2 and "not yet looked at" in part 5
 added on 2026-12-24. Today a row says *that* a session waits; these parts say what it runs with, how its
-turn ended and *why* it waits. All display only, in small releases. **Parts 1 and 2 are done in 0.12.0.**
+turn ended and *why* it waits. All display only, in small releases. **Parts 1 and 2 are done in 0.12.0,
+parts 4 and 5 in 0.14.0;** 3 and 6 are open.
 
 1. **Model, effort and permission mode as chips.** ✅ From Claude Code's tool, permission and turn-end hooks
-   (since 2.1.345) and Codex' events; the modes in which requests pass Stellwerk by are marked in the
-   colour of attention, Codex' automatic review among them. The probe of 2026-12-25 showed that the window
+   (since 2.1.345) and Codex' events. Since 0.14.0 they are plain words in a session's second line; only the
+   mode that skips every check keeps the colour of attention. The probe of 2026-12-25 showed that the window
    the hooks name is the model's (1M), while the desktop app may count with a smaller one (400k): the
    app's figure goes first. `PermissionDenied` is taken from the documentation; it did not come up in the
    probe.
@@ -509,14 +519,17 @@ turn ended and *why* it waits. All display only, in small releases. **Parts 1 an
 3. **Compaction.** "Compacting…" while it runs, how often a session was compacted, manual or automatic;
    a folded line can show `compact_summary` as plain text. From `PreCompact` and `PostCompact` of both
    agents (Codex since May 2026).
-4. **Why it waits, and its last words.** Instead of "waits for you": a question, idle after a turn, a
+4. **Why it waits, and its last words.** ✅ Instead of "waits for you": a question, idle after a turn, a
    dialog of an MCP server, a limit it waits out (the notification types `idle_prompt`,
    `agent_needs_input`, `elicitation_dialog`, `quota_auto_resume_*`). Below it the agent's last one or two
    sentences, shortened, as text only, from `last_assistant_message`: both agents' `Stop` carries it, Claude
-   Code's since 2.1.47. In its `StopFailure` the field holds the error's text instead (stage 11).
-5. **Who waits longest, and what is new.** Within each group of the order that exists today, the longest
-   wait first. A count on top ("3 wait · oldest 4 min"), and a pin for a session that is to stay on top.
-   A session that finished keeps a mark, "not yet looked at", until it is tapped or gets its next prompt.
+   Code's since 2.1.47. In its `StopFailure` the field holds the error's text instead (stage 11). Done so, but
+   idle after a turn counts as done, not as waiting: nobody is asked anything. The words are kept in memory only.
+   Open: the limit a session waits out, which goes with stage 11.
+5. **Who waits longest, and what is new.** ✅ Within each group of the order that exists today, the longest
+   wait first. A count on top ("3 · longest for 4 min"). A session that finished keeps a mark, "Newly done",
+   until it is tapped or gets its next prompt. The pin for a session that is to stay on top was dropped: what
+   needs you is on top by itself.
 6. **Names that tell sessions apart.** Several sessions in one project get their branch or the first
    characters of their id after the name; the colour set with `/color`, if the hooks carry it.
 
@@ -734,7 +747,7 @@ Stellwerk from a display that decides with a person into a remote control:
   and 21 would allow exactly their fixed forms, once decided, and nothing beyond them; merging never.
 - **Switching accounts and asking the providers for quotas,** or rewriting an agent's login.
 - **Summaries of sessions by a model:** that would send session content to an AI service. The display
-  shows the agent's last words as text instead (stage 12).
+  shows the agent's last words as text instead (since 0.14.0).
 - **Messages between sessions or answers typed into a session,** and speaking to agents (see stage 11).
   Picking one of the options an agent offers is not that; it works since 0.13.0.
 - **Approving from a phone, and push messages** (looked at again on 2026-12-24): Claude's Remote Control
@@ -750,4 +763,3 @@ Stellwerk from a display that decides with a person into a remote control:
 | Topic | Proposal |
 |---|---|
 | Shared design files (`azentrius.css`, fonts) are copies | keep them byte-identical with the other Azentrius add-ons; change them only together |
-| The shared DM Serif Display file holds only the letters of the Azentrius word mark | the word mark "Stellwerk." uses DM Sans; a fuller subset would have to come from the design system |

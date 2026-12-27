@@ -143,6 +143,7 @@ const CONTEXT_TOKENS: Record<string, number> = {
   infra: 142_000,
   design: 860_000,
   website: 330_000,
+  prices: 212_000,
   pipeline: 470_000,
   docs: 95_000,
 };
@@ -369,6 +370,20 @@ send('shop', 'shop-api', {
   tool_name: 'Bash',
   tool_input: { command: 'git push origin release/2.3', description: 'Push the release branch' },
 });
+// A session that comes to its end 15 s from now and once a minute after that: newly done, with its last words.
+void (async () => {
+  const prices = { session_title: 'Price list import', ...run('claude-opus-5-6', 'high', 'auto') };
+  for (;;) {
+    send('prices', 'shop-api', { hook_event_name: 'UserPromptSubmit', ...prices });
+    await pause(15_000);
+    send('prices', 'shop-api', {
+      hook_event_name: 'Stop',
+      ...prices,
+      last_assistant_message: 'All 1,204 prices are **imported**. Three articles have no price in the list: shall I leave them out of the shop?',
+    });
+    await pause(45_000);
+  }
+})();
 // Two questions to answer on the display only with "--question": they take the column's height.
 if (process.argv.includes('--question')) {
   await pause(300);

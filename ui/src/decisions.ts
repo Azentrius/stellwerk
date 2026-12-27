@@ -19,22 +19,22 @@ import { clock } from './time.ts';
  * Without decisions of the last day the line is not there.
  */
 export function renderDecisions(
-  parts: { section: HTMLElement; button: HTMLButtonElement; list: HTMLUListElement },
+  parts: { button: HTMLButtonElement; list: HTMLUListElement },
   all: DecisionView[],
   open: boolean,
   now: number,
   texts: Texts,
 ): void {
   const decisions = recentDecisions(all, now);
-  parts.section.hidden = decisions.length === 0;
+  parts.button.hidden = decisions.length === 0;
   const shown = `${open} ${decisions.length}`;
   if (parts.button.dataset.shown !== shown) {
     parts.button.dataset.shown = shown;
     parts.button.setAttribute('aria-expanded', String(open));
     parts.button.replaceChildren(icon(open ? 'angle-down' : 'angle-right'), texts.decisionsTitle(decisions.length));
   }
-  parts.list.hidden = !open;
-  if (!open) return void parts.list.replaceChildren();
+  parts.list.hidden = !open || decisions.length === 0;
+  if (parts.list.hidden) return void parts.list.replaceChildren();
   parts.list.replaceChildren(
     ...decisions.map((d) => {
       const who = [d.title || d.project, d.tool].filter(Boolean).join(' · ');

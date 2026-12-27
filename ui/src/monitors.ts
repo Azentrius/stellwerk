@@ -1,13 +1,13 @@
-// The column of Uptime Kuma's monitors. What fails stands out: a monitor that is down in large letters
+// Uptime Kuma's monitors, on top of the status column's list. What fails stands out: a monitor that is down in large letters
 // with a filled label, one that Uptime Kuma is trying again quieter below. Everything that works is a
-// number only ("35 up"), as is maintenance; at the foot, when Uptime Kuma was last asked.
+// number only ("35 up"), as is maintenance.
 //
 // SPDX-License-Identifier: Apache-2.0
 
 import type { FailingMonitor, UptimeKumaView } from '../../src/shared/protocol.js';
 import { el, label } from './dom.ts';
 import type { Texts } from './i18n.ts';
-import { failingFor, monitorState, state } from './states.ts';
+import { failingFor, monitorState } from './states.ts';
 import type { TapList } from './taps.ts';
 
 export interface MonitorNodes {
@@ -45,11 +45,11 @@ function failingEntry(monitor: FailingMonitor, now: number, texts: Texts): HTMLL
   return item;
 }
 
-/** What works, as numbers: "✓ 35 up · 1 in maintenance"; with no monitor at all, says so. */
+/** What works, as numbers: "35 up · 1 in maintenance"; with no monitor at all, says so. */
 function okLine(up: number, maintenance: number, failing: number, texts: Texts): Array<string | Node> {
   if (up + maintenance + failing === 0) return [texts.monitorsNone];
   const parts: Array<string | Node> = [];
-  if (up > 0) parts.push(label(state('success', texts.monitorsUp(up))));
+  if (up > 0) parts.push(el('span', 'monitors__up', texts.monitorsUp(up, failing)));
   if (maintenance > 0) parts.push(el('span', 'monitors__maintenance', texts.monitorsMaintenance(maintenance)));
   return parts;
 }
