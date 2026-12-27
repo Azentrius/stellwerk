@@ -146,16 +146,21 @@ reachable only from the machine it runs on and only by the display it serves:
 - Codex events reach the hub through Stellwerk's forwarder, which Codex runs
   as a command hook: it reads the hook token from the token file, posts to
   `127.0.0.1` only, prints only the hub's answer and ends at once without a
-  hub; the hub checks these events like all others;
+  hub; the hub checks these events like all others. The forwarder is one file
+  in `%LOCALAPPDATA%\stellwerk\codex`, the same in every version, so a
+  permission given in Codex outlasts an update. Codex' permission covers the
+  command, never what the file holds: whoever can write to your user folder
+  could change it, as before in the folder of a release;
 - `stellwerk update` takes a release you downloaded only if it matches the
   `SHA256SUMS` next to it, unpacks it into its own folder (refusing any file
   name that would leave it), runs `npm ci --omit=dev` there and the new
   version's `autostart install` (and `codex install` when Codex' hooks run
-  Stellwerk's forwarder), with fixed arguments and no shell; it ends and runs
-  only the hub's own task, and the display's when the display moves to
-  another screen, and removes only folders named `stellwerk-X.Y.Z` in its
-  own releases folder that neither Codex' hooks nor the command itself still
-  use (none while Codex' hooks cannot be read); it downloads nothing itself;
+  Stellwerk's forwarder, which it renews), with fixed arguments and no shell;
+  it ends and runs only the hub's own task, and the display's when the
+  display moves to another screen, and removes only folders named
+  `stellwerk-X.Y.Z` in its own releases folder that neither Codex' hooks nor
+  the command itself still use (none while Codex' hooks cannot be read); it
+  downloads nothing itself;
 - `stellwerk hardware install` downloads exactly one LibreHardwareMonitor
   archive, pinned in the code by URL, size and SHA-256, unpacks it only into
   its own folder in Program Files (refusing any file name that would leave

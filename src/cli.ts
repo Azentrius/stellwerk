@@ -11,7 +11,7 @@ import net from 'node:net';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
-import { format, parseArgs } from 'node:util';
+import { format, isDeepStrictEqual, parseArgs } from 'node:util';
 import { GITHUB_OWNER, HOST, QUESTION_HOOK_PATH, defaultPaths, deleteRawLog, loadConfig, nightOf, readJsonFile, setConfigValue, uptimeKumaAddress } from './config.ts';
 import { CALENDAR_NAME, CalendarWatcher, calendarAddress, calendarSource, describeCalendarProblem } from './hub/calendar.ts';
 import { GitHubWatcher, describeProblem } from './hub/github.ts';
@@ -25,7 +25,16 @@ import {
 } from './hub/hardware.ts';
 import { codexStateFile } from './hub/codex-projects.ts';
 import { codexSessionIndex, codexTranscriptsRoot, defaultTranscriptsRoot } from './hub/context.ts';
-import { codexHooksFile, stellwerkCodexCommands, withStellwerkCodexHooks, withoutStellwerkCodexHooks } from './setup/codex-settings.ts';
+import {
+  codexHooksFile,
+  forwarderCommand,
+  forwarderState,
+  removeForwarder,
+  stellwerkCodexCommands,
+  withStellwerkCodexHooks,
+  withoutStellwerkCodexHooks,
+  writeForwarder,
+} from './setup/codex-settings.ts';
 import { checkRelease, isInside, previousReleases, releaseDir, releaseFiles, releaseVersion } from './setup/update.ts';
 import { displayKey, displayStartPage, startHub } from './hub/hub.ts';
 import {
@@ -177,16 +186,17 @@ Usage:
   stellwerk hardware uninstall [--yes]
       Remove it again (as administrator).
   stellwerk codex install [--yes]
-      Show the Codex app's sessions and approvals too: add Stellwerk's hooks to Codex' hooks.json.
-      Then restart the Codex app and allow the hooks there.
+      Show the Codex app's sessions and approvals too: add Stellwerk's hooks to Codex' hooks.json and
+      the forwarder they run to %LOCALAPPDATA%\\stellwerk\\codex. Then restart the Codex app and allow
+      the hooks there, once: updates leave them as they are.
   stellwerk codex uninstall [--yes]
-      Remove exactly these hooks.
+      Remove exactly these hooks and the forwarder.
   stellwerk raw-log delete
       Delete the raw hook log (debug-raw.jsonl), which holds prompts and code.
   stellwerk update <stellwerk-X.Y.Z.zip> [--yes] [--screen <number>] [--keep-previous]
       Set up a downloaded release (SHA256SUMS next to it): check it against SHA256SUMS, unpack it to
       %LOCALAPPDATA%\\stellwerk\\releases, install its dependencies there and point the logon tasks at it;
-      move Codex' hooks to its forwarder, start the hub again from it and remove the previous releases
+      renew the forwarder of Codex' hooks, start the hub again from it and remove the previous releases
       (unless --keep-previous). On its screen the display loads the new page by itself.
       The display stays on its screen, or goes to the one given (it is then started again there);
       when its screen is gone (or on a first setup, the 1920x720 screen cannot be told), nothing
@@ -577,8 +587,9 @@ async function calendar(action: 'add' | 'remove' | 'list', name: string | undefi
 async function codex(action: 'install' | 'uninstall', yes: boolean): Promise<void> {
   const paths = defaultPaths();
   const file = codexHooksFile(paths.codexHome);
-  const script = path.join(ROOT, 'dist', 'codex', 'hook.js');
-  if (action === 'install' && !fs.existsSync(script)) throw new Error('dist/codex/hook.js is missing. Run "npm run build" first.');
+  const source = path.join(ROOT, 'dist', 'codex', 'hook.js');
+  const script = paths.codexForwarderFile;
+  if (action === 'install' && !fs.existsSync(source)) throw new Error('dist/codex/hook.js is missing. Run "npm run build" first.');
   const exists = fs.existsSync(file);
   const before = exists ? fs.readFileSync(file, 'utf8') : '';
   const current = exists ? readJsonFile(file) : {};
@@ -588,18 +599,43 @@ async function codex(action: 'install' | 'uninstall', yes: boolean): Promise<voi
   const hooks = current as Record<string, unknown>;
   const next = action === 'install' ? withStellwerkCodexHooks(hooks, script) : withoutStellwerkCodexHooks(hooks);
   const after = Object.keys(next).length === 0 && action === 'uninstall' ? '' : formatSettings(next);
-  if (normalize(after) === normalize(before)) return void console.log('Nothing to change.');
+  // Compared by what they say: hooks that are right already are not written again, however they are laid out.
+  const hooksChange = !isDeepStrictEqual(next, hooks);
+  const forwarder = action === 'install' ? forwarderState(script, source) : fs.existsSync(script) ? 'other' : 'missing';
+  const scriptChanges = forwarder !== (action === 'install' ? 'same' : 'missing');
+  if (!hooksChange && !scriptChanges) return void console.log('Nothing to change.');
 
-  console.log(`${file}\n`);
-  console.log(colorDiff(lineDiff(before, after)));
-  console.log();
-  if (action === 'install') {
+  if (hooksChange) console.log(`${file}\n\n${colorDiff(lineDiff(before, after))}\n`);
+  if (scriptChanges) {
+    const what = action === 'uninstall' ? 'is removed' : forwarder === 'missing' ? `is written, from Stellwerk ${VERSION}` : `is replaced by the one of Stellwerk ${VERSION}`;
+    console.log(`${script}\nThe forwarder Codex' hooks run ${what}.\n`);
+  }
+  if (action === 'install' && hooksChange) {
     console.log('Codex runs the forwarder for each event; it passes the event to the hub on 127.0.0.1 with the');
     console.log('hook token from the token file. Without a hub it ends at once and Codex asks as usual.');
   }
   if (!(await confirm(yes))) return void console.log('Nothing changed.');
 
   if (action === 'install') ensureToken(paths.tokenFile);
+  // The forwarder first when installing, last when removing: no hook names one that is not there.
+  if (action === 'install' && scriptChanges) {
+    writeForwarder(script, source);
+    console.log(`Written: ${script}`);
+  }
+  if (hooksChange) writeCodexHooks(file, exists, after);
+  if (action === 'uninstall' && removeForwarder(script)) console.log(`Removed: ${script}`);
+  if (!hooksChange) return void (action === 'install' && console.log("Codex' hooks stay as they are, so there is nothing to allow again."));
+  console.log(
+    action === 'install'
+      ? 'Restart the Codex app and allow the new hooks there (the hook symbol in the input field, "Review hooks"),\n' +
+          "or in Codex' command line with /hooks. Codex runs them only after that, and says nothing until then.\n" +
+          'Updates of Stellwerk leave them as they are.'
+      : 'Restart the Codex app so that the change applies.',
+  );
+}
+
+/** Writes Codex' hooks.json, with a backup of the one there; an empty text removes it. */
+function writeCodexHooks(file: string, exists: boolean, after: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (exists) {
     const backup = `${file}.stellwerk-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`;
@@ -613,12 +649,6 @@ async function codex(action: 'install' | 'uninstall', yes: boolean): Promise<voi
     fs.writeFileSync(file, after);
     console.log(`Written: ${file}`);
   }
-  console.log(
-    action === 'install'
-      ? 'Restart the Codex app and allow the new hooks there (the hook symbol in the input field, "Review hooks").\n' +
-          'Codex runs them only after that, and again after any change to them.'
-      : 'Restart the Codex app so that the change applies.',
-  );
 }
 
 async function hardware(action: 'install' | 'uninstall', yes: boolean, hubRuns = true): Promise<void> {
@@ -821,12 +851,15 @@ async function update(zipFile: string | undefined, yes: boolean, screenOption: s
   const codexHooks = codexHooksFile(paths.codexHome);
   // Codex' hooks must be readable: otherwise the update could not move them, nor tell whether an older
   // release's forwarder is still in use.
-  let moveCodex: boolean;
+  let commands: string[];
   try {
-    moveCodex = codexCommands(codexHooks).length > 0;
+    commands = codexCommands(codexHooks);
   } catch (err) {
     throw new Error(`${(err as Error).message}\nNothing was changed. Repair or remove that file, then run the update again.`);
   }
+  // The new version's own `codex install` renews the forwarder, and changes the hooks only when they need it.
+  const moveCodex = commands.length > 0;
+  const inPlace = commands.every((command) => command === forwarderCommand(paths.codexForwarderFile));
   // A display moved to another screen has to start again there; on the same screen it reloads by itself. A
   // display task without a full placement gets here only with --screen (updateScreen): where its display
   // is cannot be told, so it starts again on the screen given. Without a task (a first setup) there is none.
@@ -838,7 +871,13 @@ async function update(zipFile: string | undefined, yes: boolean, screenOption: s
   const previous = keepPrevious ? [] : previousReleases(fs.existsSync(paths.releasesDir) ? fs.readdirSync(paths.releasesDir) : [], version);
   console.log(`${name} matches SHA256SUMS. It goes to ${target}, with "npm ci --omit=dev" there. Then:`);
   console.log('  - the logon tasks start it;');
-  if (moveCodex) console.log("  - Codex' hooks run its forwarder (the Codex app then asks to allow them again);");
+  if (moveCodex) {
+    console.log(
+      inPlace
+        ? "  - the forwarder of Codex' hooks is replaced by its own;"
+        : "  - Codex' hooks run its forwarder, from now on in the same place in every version (allow them in Codex once more);",
+    );
+  }
   console.log(
     moveDisplay
       ? `  - the hub (task "${HUB_TASK}") is started again from it, and the display (task "${DISPLAY_TASK}") on screen ${screen.number};`
@@ -856,7 +895,9 @@ async function update(zipFile: string | undefined, yes: boolean, screenOption: s
   const cli = path.join(target, 'dist', 'cli.js');
   runStep(process.execPath, [npmCli, 'ci', '--omit=dev'], target);
   runStep(process.execPath, [cli, 'autostart', 'install', '--yes', '--screen', String(screen.number)], target);
+  const hooksBefore = moveCodex ? fs.readFileSync(codexHooks, 'utf8') : '';
   if (moveCodex) runStep(process.execPath, [cli, 'codex', 'install', '--yes'], target);
+  const hooksChanged = moveCodex && fs.readFileSync(codexHooks, 'utf8') !== hooksBefore;
   await restartHub(config.port, paths.hubLogFile);
   if (moveDisplay) {
     try {
@@ -870,7 +911,10 @@ async function update(zipFile: string | undefined, yes: boolean, screenOption: s
       ? `Stellwerk ${version} runs; the display started again on screen ${screen.number}.`
       : `Stellwerk ${version} runs; the display loads the new page by itself when it is open.`,
   );
-  if (moveCodex) console.log('Restart the Codex app and allow the changed hooks there (the hook symbol in the input field).');
+  if (hooksChanged) {
+    console.log("Restart the Codex app and allow the changed hooks there (the hook symbol in the input field), or in Codex' command line with /hooks.");
+    console.log('Until then Codex does not run them, and says nothing about it.');
+  }
   for (const folder of previous) removeRelease(path.join(paths.releasesDir, folder), codexHooks);
 }
 
@@ -1085,9 +1129,22 @@ async function status(): Promise<void> {
   await part('Codex', () => {
     const commands = codexCommands(codexHooksFile(paths.codexHome));
     if (commands.length === 0) return note(true, 'Codex: no Stellwerk hooks (stellwerk codex install, if you use Codex)');
-    const forwarder = releaseOf(commands[0]!);
-    const same = target === null || forwarder === target;
-    note(same, same ? `Codex: ${commands.length} hooks${forwarder ? ` run the forwarder of ${forwarder}` : ''}` : `Codex: the hooks run the forwarder of ${forwarder ?? 'another build'}, the hub's task starts ${target}. Run stellwerk codex install from ${target}`);
+    const script = paths.codexForwarderFile;
+    const elsewhere = commands.find((command) => command !== forwarderCommand(script));
+    if (elsewhere !== undefined) {
+      const release = releaseOf(elsewhere);
+      return note(false, `Codex: the hooks run ${release ? `the forwarder of ${release}` : 'another forwarder'}, not ${script}. Run stellwerk codex install`);
+    }
+    // The newer of the hub's version and this one decides: npm link may still be on the version before. A hub
+    // of an older version takes the newer forwarder's events as well, so none is ever told to go back.
+    const newer = target !== null && target.localeCompare(VERSION, 'en', { numeric: true }) >= 0;
+    const release = newer ? path.join(releaseDir(paths.releasesDir, target!), 'dist', 'codex', 'hook.js') : null;
+    const fromRelease = release !== null && fs.existsSync(release);
+    const state = forwarderState(script, fromRelease ? release : path.join(ROOT, 'dist', 'codex', 'hook.js'));
+    const from = fromRelease && target !== VERSION ? ` from ${target}` : '';
+    if (state === 'missing') return note(false, `Codex: the hooks run ${script}, which is not there. Run stellwerk codex install${from}`);
+    if (state === 'other') return note(false, `Codex: ${script} is not the forwarder of ${fromRelease ? target : VERSION}. Run stellwerk codex install${from}`);
+    note(true, `Codex: ${commands.length} hooks run ${script}. Whether they are allowed only Codex tells (/hooks)`);
   });
 
   await part('Calendars', () => {

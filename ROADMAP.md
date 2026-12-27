@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 2026-12-25. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
+As of 2026-12-27. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
 until they are decided.
 
 **Guardrails for every stage** (they keep applying):
@@ -266,6 +266,15 @@ there. Five fit, for the pages still to come.
 
 Done in 0.11.2 (see [CHANGELOG](CHANGELOG.md)): a newer version of the library behind the connection
 between hub and display, which fixes ways to exhaust the hub's memory or processor.
+
+---
+
+## 0.13.1 – Codex' hooks survive an update ✅
+
+Done in 0.13.1 (see [CHANGELOG](CHANGELOG.md)): Codex ran the hooks only until the next update, because their
+command named the version's folder and Codex asks again for every changed command. The forwarder now lies in the
+same place in every version. Open: `stellwerk status` cannot say whether the hooks are allowed, as that stands
+in Codex' `config.toml`, a file Stellwerk does not read.
 
 ---
 
