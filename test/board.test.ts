@@ -639,10 +639,14 @@ describe('subagents', () => {
             board.sweep(10 + SETTLED_VISIBLE_MS + 1);
             assert.deepEqual(ended(board.apply(ran(undefined, {}, name), 10 + SETTLED_VISIBLE_MS + 2)), []);
             assert.deepEqual(open(), { held: true, app: true });
-            // Once the held one is decided on the display, the one at the app's card is the only candidate.
+            // Allowed on the display, the held one still waits for its own run, so it could be either.
             board.settle('held', 'allowed', 10 + SETTLED_VISIBLE_MS + 3);
+            assert.deepEqual(ended(board.apply(ran(undefined, {}, name), 10 + SETTLED_VISIBLE_MS + 4)), []);
             assert.deepEqual(shown(), ['waiting', 'permission', 10]);
-            board.apply(ran(undefined, {}, name), 10 + SETTLED_VISIBLE_MS + 4);
+            // Once that ran, the one at the app's card is the only candidate.
+            board.apply(ran({ command: 'echo two' }, {}, name), 10 + SETTLED_VISIBLE_MS + 5);
+            assert.deepEqual(shown(), ['waiting', 'permission', 10]);
+            board.apply(ran(undefined, {}, name), 10 + SETTLED_VISIBLE_MS + 6);
             assert.deepEqual(open(), { held: false, app: false });
             assert.deepEqual(shown(), ['working', null, null]);
           });

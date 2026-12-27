@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import { z } from 'zod';
 import type { DecisionView, PermissionOutcome } from '../shared/protocol.js';
+import { QUESTION_TOOL, questionsOf } from './questions.ts';
 
 /** How many the display gets, newest first. */
 export const DECISIONS_KEPT = 10;
@@ -15,7 +16,7 @@ const WHAT_MAX = 120;
 /** At a start, the audit log is read from its end, at most this much. */
 const READ_FROM_END = 256 * 1024;
 
-const OUTCOMES: readonly PermissionOutcome[] = ['allowed', 'denied', 'handed-to-app', 'decided-in-app', 'aborted', 'timed-out'];
+const OUTCOMES: readonly PermissionOutcome[] = ['allowed', 'denied', 'handed-to-app', 'decided-in-app', 'aborted', 'timed-out', 'answer-sent', 'answered', 'answer-unconfirmed'];
 
 /** A short line of what a request was about: the tool's main parameter, on one line, cut to a length. */
 export function decisionWhat(tool: string, input: Record<string, unknown>, mcpServer: string | null): string {
@@ -26,6 +27,7 @@ export function decisionWhat(tool: string, input: Record<string, unknown>, mcpSe
   else if (tool === 'NotebookEdit') what = text('notebook_path');
   else if (tool === 'WebFetch') what = text('url');
   else if (tool === 'WebSearch') what = text('query');
+  else if (tool === QUESTION_TOOL) what = questionsOf(input)?.[0]?.question ?? '';
   else if (mcpServer) what = mcpServer;
   else what = Object.values(input).find((value): value is string => typeof value === 'string') ?? '';
   const line = what.split(/\r?\n/).find((part) => part.trim() !== '')?.trim() ?? '';

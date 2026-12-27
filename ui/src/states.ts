@@ -87,6 +87,22 @@ export function modeState(mode: SessionMode | null, texts: Texts): State | null 
   return state(mode === 'plan' ? 'info' : 'warning', texts.modes[mode].short);
 }
 
+/** What a card asks for when it is a question: never to be taken for a permission. */
+export function questionState(texts: Texts): State {
+  return state('info', texts.question);
+}
+
+/**
+ * What an answer means for what the agent may do, below its questions. Where the agent asks first, it allows
+ * nothing by itself; the mode is the one last seen, and the note says which. In auto mode the agent's own check decides on tool calls, and an answer may count as
+ * consent; in the other modes that pass Stellwerk by, the agent can act on it without asking again.
+ */
+export function answerNote(mode: SessionMode | null, texts: Texts): State {
+  if (mode === 'auto') return state('warning', texts.answerNote.auto);
+  if (mode === 'default' || mode === 'plan') return state('neutral', texts.answerNote.asks(texts.modes[mode].short));
+  return state('warning', texts.answerNote.free);
+}
+
 /**
  * Passed is good, failed an error; running and no runs at all carry no judgement yet. Running has the
  * hourglass, since the icon stands alone in the list; no runs leave the place empty.
@@ -176,6 +192,9 @@ const OUTCOME_TONE: Record<PermissionOutcome, Tone> = {
   'handed-to-app': 'neutral',
   'timed-out': 'warning',
   aborted: 'neutral',
+  'answer-sent': 'info',
+  answered: 'success',
+  'answer-unconfirmed': 'warning',
 };
 
 export function decisionState(outcome: PermissionOutcome, texts: Texts): State {

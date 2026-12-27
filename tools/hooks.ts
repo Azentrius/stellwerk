@@ -9,16 +9,16 @@ import { pause } from './edge.ts';
 
 /**
  * A hook event of `session`, with more headers if given (the desktop app's id of the session); resolves with
- * the hub's answer (for a request: once it is decided).
+ * the hub's answer (for a request: once it is decided). `pathname`: another address than the one for every event.
  */
-export function hook(port: number, token: string, session: string, body: Record<string, unknown>, headers: Record<string, string> = {}): Promise<string> {
+export function hook(port: number, token: string, session: string, body: Record<string, unknown>, headers: Record<string, string> = {}, pathname = HOOK_PATH): Promise<string> {
   const payload = JSON.stringify({ session_id: session, cwd: `C:\\Projects\\${session.replace(/-\d+$/, '')}`, ...body });
   return new Promise((resolve, reject) => {
     const req = http.request({
       host: '127.0.0.1',
       port,
       method: 'POST',
-      path: HOOK_PATH,
+      path: pathname,
       agent: false,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), ...headers },
     });

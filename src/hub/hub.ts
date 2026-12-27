@@ -27,10 +27,11 @@ import type {
   OpenedIn,
   PermissionOutcome,
   Provider,
+  QuestionView,
   RejectionReason,
   StateMessage,
 } from '../shared/protocol.js';
-import { CODEX_HOOK_PATH, HOOK_PATH, HOST } from '../config.ts';
+import { CODEX_HOOK_PATH, HOOK_PATH, HOST, QUESTION_HOOK_PATH } from '../config.ts';
 import { AuditLog } from './audit.ts';
 import { ANSWERED_IN_APP, Board, projectName, showsNotification, type Permission } from './board.ts';
 import { parseCodexInput } from './codex-input.ts';
@@ -42,13 +43,17 @@ import { GitHubWatcher, newerRelease } from './github.ts';
 import { HardwareWatcher, type HardwareTask } from './hardware.ts';
 import { UptimeKumaWatcher } from './kuma.ts';
 import { isOther, parseHookInput, type HookEvent, type PermissionRequestEvent } from './hook-input.ts';
-import { isOpenableLink, issueLink, monitorLink, openWithShell, pullLink, sessionLink } from './links.ts';
+import { APP_SESSION, isOpenableLink, issueLink, monitorLink, openWithShell, pullLink, sessionLink } from './links.ts';
 import { PlanBook, claudePlanOfHook, claudeWindowOfHook } from './plans.ts';
+import { QUESTION_TOOL, answersOf, questionsOf } from './questions.ts';
 import { SessionFile } from './sessions.ts';
 import { displayBuild, loadIndexTemplate, loadStaticFiles, renderIndex } from './static-files.ts';
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const MAX_OPEN_PERMISSIONS = 20;
+/** Questions stand for minutes, so they are counted on their own and never keep a permission off the display. */
+export const MAX_OPEN_QUESTIONS = 10;
+export const MAX_OPEN_QUESTIONS_PER_SESSION = 3;
 export const DENY_MESSAGE = 'Denied via Stellwerk';
 export const WS_PATH = '/ws';
 export const WS_PROTOCOL = 'stellwerk.v1';
@@ -63,6 +68,8 @@ const MAX_WS_MESSAGE_BYTES = 4096;
 export const DISPLAY_LOGIN_PATH = '/login';
 const MAX_LOGIN_BYTES = 1024;
 const SWEEP_INTERVAL_MS = 1000;
+/** Claude Code runs the question tool within moments of the answer; without a word by then it is not sure. */
+const CONFIRM_MS = 5_000;
 const BROADCAST_DELAY_MS = 50;
 /** A repeated rejection for the same reason is logged at most this often. */
 export const REJECTION_LOG_INTERVAL_MS = 60_000;
@@ -105,6 +112,10 @@ export interface HubOptions {
    * Defaults to holdMs.
    */
   codexHoldMs?: number;
+  /** Hold time for Claude's questions, which come through a hook of their own. Defaults to holdMs. */
+  questionHoldMs?: number;
+  /** How long an answer sent may stay without Claude Code's confirmation (tests). */
+  confirmMs?: number;
   scale: number;
   /** Stellwerk's version, named in the display's signature. */
   version: string;
@@ -205,6 +216,12 @@ const decideMessage = z.object({
   id: z.string().max(100),
   decision: z.enum(['allow', 'deny', 'app']),
 });
+/** Numbers only: what they stand for is taken from the request the hub holds. */
+const answerMessage = z.object({
+  type: z.literal('answer'),
+  id: z.string().max(100),
+  choices: z.array(z.array(z.number().int().min(0).max(3)).max(4)).min(1).max(4),
+});
 const openMessage = z.object({
   type: z.literal('open'),
   target: z.union([
@@ -214,7 +231,7 @@ const openMessage = z.object({
     z.object({ monitor: z.string().regex(/^[1-9][0-9]{0,9}$/) }).strict(),
   ]),
 });
-const clientMessage = z.discriminatedUnion('type', [decideMessage, openMessage]);
+const clientMessage = z.discriminatedUnion('type', [decideMessage, answerMessage, openMessage]);
 
 /** The header with the Claude desktop app's own id of a session (CLAUDE_CODE_HOST_SESSION_ID). */
 export const APP_SESSION_HEADER = 'x-stellwerk-app-session';
@@ -238,6 +255,8 @@ export async function startHub(options: HubOptions): Promise<Hub> {
   const decisions = new Decisions();
   decisions.load(options.auditFile);
   const held = new Map<string, Held>();
+  /** Answers sent and not yet confirmed. */
+  const confirming = new Map<string, NodeJS.Timeout>();
   const startedAt = now();
   /** When the display last had a link opened; null: never. */
   let lastOpened: number | null = null;
@@ -352,12 +371,12 @@ export async function startHub(options: HubOptions): Promise<Hub> {
       reject('request target', 'request with an unreadable target (400)');
       return send(res, 400);
     }
-    if (pathname === HOOK_PATH || pathname === CODEX_HOOK_PATH) {
+    if (pathname === HOOK_PATH || pathname === CODEX_HOOK_PATH || pathname === QUESTION_HOOK_PATH) {
       if (req.method !== 'POST') {
         reject('hook method', `${quote(req.method)} request to the hook endpoint (405)`);
         return send(res, 405);
       }
-      return onHook(req, res, pathname === CODEX_HOOK_PATH ? 'codex' : 'claude');
+      return onHook(req, res, pathname === CODEX_HOOK_PATH ? 'codex' : 'claude', pathname === QUESTION_HOOK_PATH);
     }
     if (pathname === DISPLAY_LOGIN_PATH) return onLogin(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405);
@@ -394,7 +413,7 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     send(res, 200, signedIndex, 'text/html; charset=utf-8');
   }
 
-  async function onHook(req: http.IncomingMessage, res: http.ServerResponse, provider: Provider): Promise<void> {
+  async function onHook(req: http.IncomingMessage, res: http.ServerResponse, provider: Provider, onlyQuestions: boolean): Promise<void> {
     const authorization = req.headers.authorization ?? '';
     // An unset STELLWERK_TOKEN arrives as "Bearer " with nothing after it.
     if (authorization.replace(/^Bearer\b/i, '').trim() === '') {
@@ -453,6 +472,7 @@ export async function startHub(options: HubOptions): Promise<Hub> {
         return send(res, 400);
       }
       event = parsed.event;
+      if (onlyQuestions) return holdQuestion(event, res, req.headers[APP_SESSION_HEADER]);
       // A session asked the desktop app how much of the plan's limits is used: the answer is in this event.
       const plan = claudePlanOfHook(body, now());
       if (plan && plans.offer(plan)) scheduleBroadcast();
@@ -487,6 +507,21 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     send(res, 200);
   }
 
+  /**
+   * A question of Claude, from the hook only questions have. It stands on the display when it comes from the main
+   * agent of a session in the desktop app, which shows its own card at the same time, and has the form the
+   * display answers. Anything else goes back empty: the hook for all events has it too and tells the display.
+   */
+  function holdQuestion(event: HookEvent, res: http.ServerResponse, appSession: string | string[] | undefined): void {
+    const asks = !isOther(event) && event.hook_event_name === 'PermissionRequest' && event.tool_name === QUESTION_TOOL ? event : null;
+    const inApp = typeof appSession === 'string' && APP_SESSION.test(appSession);
+    const questions = asks && inApp && asks.agent_id === undefined && !asks.mcp_server ? questionsOf(asks.tool_input) : null;
+    // The same question twice at once: nobody could tell which of them was answered.
+    if (!asks || !questions || board.asksAgain(asks)) return send(res, 200);
+    hold(asks, res, 'claude', options.questionHoldMs ?? options.holdMs, questions);
+    if (inApp) board.setAppSession(asks.session_id, appSession);
+  }
+
   function holdPermission(event: PermissionRequestEvent, res: http.ServerResponse, provider: Provider): void {
     if (provider === 'claude' && Object.hasOwn(ANSWERED_IN_APP, event.tool_name)) {
       // A question or a plan, not a permission: straight back to the app, which asks the user.
@@ -511,11 +546,19 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     hold(event, res, provider, options.holdMs);
   }
 
-  function hold(event: PermissionRequestEvent, res: http.ServerResponse, provider: Provider, holdMs: number): void {
+  function hold(
+    event: PermissionRequestEvent,
+    res: http.ServerResponse,
+    provider: Provider,
+    holdMs: number,
+    questions: QuestionView[] | null = null,
+  ): void {
     const at = now();
-    const tooMany = board.pendingCount() >= MAX_OPEN_PERMISSIONS;
+    const tooMany = questions
+      ? board.openQuestions() >= MAX_OPEN_QUESTIONS || board.openQuestions(event.session_id) >= MAX_OPEN_QUESTIONS_PER_SESSION
+      : board.pendingCount() - board.openQuestions() >= MAX_OPEN_PERMISSIONS;
     const id = randomUUID();
-    board.addPermission(id, event, at, holdMs, provider);
+    board.addPermission(id, event, at, holdMs, provider, questions);
     const timer = setTimeout(() => finish(id, 'timed-out'), holdMs);
     held.set(id, { res, timer });
     res.on('close', () => {
@@ -526,10 +569,13 @@ export async function startHub(options: HubOptions): Promise<Hub> {
       clearTimeout(entry.timer);
       held.delete(id);
       const closedAt = now();
-      if (board.settle(id, 'decided-in-app', closedAt)) report(board.permissions.get(id)!, 'decided-in-app', closedAt);
+      // Not so for a question: an answer in the app leaves the connection open and shows in PostToolUse. Whoever
+      // hangs up has not answered it, so it goes on waiting in the app until the session says otherwise.
+      const outcome = questions ? 'handed-to-app' : 'decided-in-app';
+      if (questions ? board.hungUp(id, closedAt) : board.settle(id, outcome, closedAt)) report(board.permissions.get(id)!, outcome, closedAt, questions ? 'connection closed' : undefined);
       scheduleBroadcast();
     });
-    if (tooMany) finish(id, 'handed-to-app', 'too many open requests');
+    if (tooMany) finish(id, 'handed-to-app', questions ? 'too many open questions' : 'too many open requests');
     else scheduleBroadcast();
   }
 
@@ -543,26 +589,27 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     return true;
   }
 
-  /** For requests the board settled on its own (decided in the app, session ended). */
+  /** For requests the board settled on its own (decided in the app, session ended), and answers confirmed. */
   function closeOut(permission: Permission, outcome: PermissionOutcome): void {
+    clearTimeout(confirming.get(permission.id));
+    confirming.delete(permission.id);
     report(permission, outcome, permission.resolvedAt ?? now());
     release(permission.id, null);
   }
 
   /** Answers a held request: a decision, or an empty body that leaves it to the app. */
   function release(id: string, decision: 'allow' | 'deny' | null): void {
+    respond(id, decision === 'allow' ? { behavior: 'allow' } : decision === 'deny' ? { behavior: 'deny', message: DENY_MESSAGE } : null);
+  }
+
+  function respond(id: string, decision: Record<string, unknown> | null): void {
     const entry = held.get(id);
     if (!entry) return;
     held.delete(id);
     clearTimeout(entry.timer);
     if (entry.res.writableEnded || entry.res.destroyed) return;
     if (!decision) return send(entry.res, 200);
-    const body = JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PermissionRequest',
-        decision: decision === 'allow' ? { behavior: 'allow' } : { behavior: 'deny', message: DENY_MESSAGE },
-      },
-    });
+    const body = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } });
     send(entry.res, 200, body, 'application/json');
   }
 
@@ -663,7 +710,13 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     } catch {
       return;
     }
-    ws.send(JSON.stringify(message.type === 'decide' ? decide(message.id, message.decision) : open(message.target)));
+    const result =
+      message.type === 'decide'
+        ? decide(message.id, message.decision)
+        : message.type === 'answer'
+          ? answer(message.id, message.choices)
+          : open(message.target);
+    ws.send(JSON.stringify(result));
   }
 
   /**
@@ -703,8 +756,38 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     if (!held.has(id)) {
       return { type: 'decision-result', id, ok: false, reason: board.permissions.has(id) ? 'already-decided' : 'unknown' };
     }
+    // A question is answered, never allowed or denied; it can only be left to the app.
+    if (decision !== 'app' && board.permissions.get(id)?.questions) return { type: 'decision-result', id, ok: false, reason: 'invalid' };
     finish(id, decision === 'allow' ? 'allowed' : decision === 'deny' ? 'denied' : 'handed-to-app');
     return { type: 'decision-result', id, ok: true };
+  }
+
+  /**
+   * The answers a person picked. The one place where the hub gives a tool its input: only for a question, as it
+   * came, with the labels of the options picked. It counts as answered once PostToolUse says the tool ran with it.
+   */
+  function answer(id: string, choices: number[][]): DecisionResultMessage {
+    const permission = board.permissions.get(id);
+    if (!held.has(id) || !permission) return { type: 'decision-result', id, ok: false, reason: permission ? 'already-decided' : 'unknown' };
+    const answers = permission.questions && permission.tool === QUESTION_TOOL ? answersOf(permission.questions, choices) : null;
+    if (answers === null) return { type: 'decision-result', id, ok: false, reason: 'invalid' };
+    const at = now();
+    board.answer(id, choices, answers, at);
+    respond(id, { behavior: 'allow', updatedInput: { questions: permission.input.questions, answers } });
+    report(permission, 'answer-sent', at);
+    confirming.set(id, setTimeout(() => notConfirmed(id), options.confirmMs ?? CONFIRM_MS));
+    scheduleBroadcast();
+    return { type: 'decision-result', id, ok: true };
+  }
+
+  /** Nothing was heard of an answer sent. */
+  function notConfirmed(id: string): void {
+    clearTimeout(confirming.get(id));
+    confirming.delete(id);
+    const at = now();
+    if (!board.unconfirmed(id, at)) return;
+    report(board.permissions.get(id)!, 'answer-unconfirmed', at);
+    scheduleBroadcast();
   }
 
   function stateMessage(): StateMessage {
@@ -807,6 +890,7 @@ export async function startHub(options: HubOptions): Promise<Hub> {
       uptimeKuma?.stop();
       calendar?.stop();
       context?.stop();
+      for (const id of [...confirming.keys()]) notConfirmed(id);
       if (broadcastTimer) clearTimeout(broadcastTimer);
       // Whatever is still held goes back to the app's own card.
       for (const id of [...held.keys()]) finish(id, 'handed-to-app', 'hub stopped');

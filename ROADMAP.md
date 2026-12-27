@@ -39,24 +39,24 @@ replaces that guardrail with this one:
 
 Proposed on 2026-11-07, changed on 2026-12-24 after a look at what similar tools offer. Small stages that
 touch no guardrail come first; the stages that widen what the hub may do come once there is one threat
-model for them. Stage 22 comes earlier: answering questions is what the closest alternatives have and
-Stellwerk has not.
+model for them. Questions, the first part of stage 22, came earlier and are done (0.13.0): answering them is
+what the closest alternatives had and Stellwerk had not.
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 22 – Questions and plans on the display | The largest gap to similar tools; the probe is done, begins with its own security review | medium |
-| 2 | 12, the other parts – What each session is doing | Uses events the hub gets already, or gets the same way; touches no guardrail | small |
-| 3 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
-| 4 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
-| 5 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
-| 6 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
-| 7 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
-| 8 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
-| 9 | 17 – Shared memory | Read-only check, helps every user at once | small |
-| 10 | 18 – The agents as a track diagram | A page of its own, display only | medium |
-| 11 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
-| 12 | 15, 16 | Tool statistics, background sessions | medium |
-| 13 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
+| 1 | 12, the other parts – What each session is doing | Uses events the hub gets already, or gets the same way; touches no guardrail | small |
+| 2 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
+| 3 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
+| 4 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
+| 5 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
+| 6 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
+| 7 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
+| 8 | 17 – Shared memory | Read-only check, helps every user at once | small |
+| 9 | 18 – The agents as a track diagram | A page of its own, display only | medium |
+| 10 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
+| 11 | 15, 16 | Tool statistics, background sessions | medium |
+| 12 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
+| 13 | 22, the rest – Plans on the display | Needs to read the plan's file, a new access, and a decision; until then plans stay in the app | medium |
 | 14 | 20 – Jira: a proposal first | Needs the guardrail change | large |
 | 15 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
 
@@ -266,6 +266,14 @@ there. Five fit, for the pages still to come.
 
 Done in 0.11.2 (see [CHANGELOG](CHANGELOG.md)): a newer version of the library behind the connection
 between hub and display, which fixes ways to exhaust the hub's memory or processor.
+
+---
+
+## 0.13.0 – Questions are answered on the display ✅
+
+Done in 0.13.0 (see [CHANGELOG](CHANGELOG.md)), the first part of stage 22: a card with every question and its
+options, picked by tap and sent; "answered" only once Claude Code went on with these answers. Plans stay in the
+app for now.
 
 ---
 
@@ -675,33 +683,33 @@ Begins with its own security review.
 
 ## Stage 22 – Questions and plans on the display
 
-Proposed on 2026-12-24. When Claude asks a question, the display shows it, but the answer has to be given
-in the app. A plan has no view of its own. Similar tools for the desktop answer both in place.
+Proposed on 2026-12-24. Similar tools for the desktop answer questions and show plans in place.
 
-- **Answering a question.** The card shows every question of the request with its options; a tap picks
-  one, or several where the agent allows it, and **Send** answers. Only the options the agent offers: an
-  answer in one's own words stays in the app, one tap away.
+- **Answering a question.** ✅ Done in 0.13.0: the options the agent offers; an answer in one's own words
+  stays in the app, one tap away.
 - **Reading a plan.** A card for `ExitPlanMode` shows the plan as formatted text, built from elements by
   the display's own code and never as HTML, with **Approve**, **Keep planning** and **In the app**. It says
   in which permission mode the session goes on.
 - **Codex** keeps the hint and the tap that opens its app: no supported way to answer its questions from
   a hook is known.
 
-**What the probe showed** (2026-12-25, Claude desktop app on Windows):
+**What the probes showed** (2026-12-25 and 2026-12-27, Claude desktop app on Windows):
 
 - The `PermissionRequest` hook that Stellwerk has already takes the answer: `allow` with `updatedInput`, the
-  questions with their `answers`, or the plan as it came. A bare `allow` leaves a plan open. No new hook is
-  needed.
+  questions with their `answers`, or the plan as it came. A bare `allow` leaves a plan open. Questions got a
+  hook of their own all the same, so that they can wait longer than a permission.
 - The app shows its own question at the same time, so nobody at the keyboard waits. With `PreToolUse` it
   would show only after the hook has returned; that way is dropped.
 - After an answer in the app the hook's connection stays open. Only `PostToolUse` tells, with another
   input than the request, so the card has to be matched by the tool and not by its input.
 - A plan approved by the hook puts the session back into the mode it had before the plan. In a mode such as
   auto, what follows then passes Stellwerk by. The app's own card sets the mode itself.
+- What is approved is the plan's file at that moment, not the plan the hook was given. A display would have to
+  read the file right before, compare it with what it showed, and leave it to the app when they differ.
 
 **Security.** The hub sends only what a person tapped, checked against the options of that very request,
-and a plan only as it came. Without an answer the hook returns empty and the app asks as before. Begins
-with its own security review.
+and a plan only as it came. Without an answer the hook returns empty and the app asks as before. The security
+review was done before the questions; plans need the file access above and a decision first.
 
 ---
 
@@ -719,7 +727,7 @@ Stellwerk from a display that decides with a person into a remote control:
 - **Summaries of sessions by a model:** that would send session content to an AI service. The display
   shows the agent's last words as text instead (stage 12).
 - **Messages between sessions or answers typed into a session,** and speaking to agents (see stage 11).
-  Picking one of the options an agent offers is stage 22.
+  Picking one of the options an agent offers is not that; it works since 0.13.0.
 - **Approving from a phone, and push messages** (looked at again on 2026-12-24): Claude's Remote Control
   and Codex in the ChatGPT app do this themselves.
 - **Sessions on other machines over SSH,** as some similar tools show them: the hub would need a tunnel.

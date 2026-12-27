@@ -31,11 +31,15 @@ requests right there. Like a dispatcher who sees every train on the track diagra
 - **The app works as before.** The Claude desktop app shows its own card at the same time, and whichever
   decides first counts. If nobody decides on the display within the hold time (60 s), the request goes
   back to the app. If the hub is not running, Claude Code simply asks in the app, without error messages.
-- **What waits in the app.** When Claude asks you something (multiple choice, or in the desktop app's box
-  at the end of a turn), needs some input, or has a permission open in the app, the session is listed
-  below the cards under "Answer in the app", with the question and how long it has been waiting. You
-  answer in the app; allow or deny would not answer a question. A plan waits there as well ("Plan"): it is
-  read and approved in the app.
+- **Claude's questions on the display.** When Claude asks you something with answers to choose from, the
+  questions become a card of their own, marked "Question": tap an answer to each, or several where Claude
+  allows it, then **Send**. Nothing is picked beforehand, and the card says what an answer means in the
+  session's mode. The app asks at the same time, and the first answer counts. An answer in your own words
+  is given in the app (see [How a question goes](#how-a-question-goes)).
+- **What waits in the app.** When a question goes back to the app, Claude asks in the desktop app's box at
+  the end of a turn, needs some input, or has a permission open in the app, the session is listed below the
+  cards under "Answer in the app", with the question and how long it has been waiting. A plan waits there as
+  well ("Plan"): it is read and approved in the app.
 - **Codex, if you like.** The sessions and approvals of the Codex app and of Codex' command line appear
   among the others, marked "Codex" and "Codex CLI" (see [Codex](#codex)).
 - **Plan usage.** How much of your Claude and Codex plans' limits is used, from local sources only (see
@@ -102,10 +106,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.12.3.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.12.3.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.12.3.zip -DestinationPath .
-cd stellwerk-0.12.3
+(Get-FileHash stellwerk-0.13.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.13.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.13.0.zip -DestinationPath .
+cd stellwerk-0.13.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -159,7 +163,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.12.3.zip
+stellwerk update stellwerk-0.13.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -184,12 +188,12 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.12.3"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.13.0"
 npm link
 ```
 
 When a version adds hooks for Claude Code, `stellwerk status` says so after the update; run
-`stellwerk hooks install` then (last: 0.12.0).
+`stellwerk hooks install` then (last: 0.13.0, for the questions).
 
 Do the `npm link` after each update: the next one removes this folder, and a link to it would stop working.
 
@@ -507,15 +511,41 @@ knows that it was answered there, not how; the tool's run (or its absence) shows
 Once a file edit was allowed in the app, Claude Code may switch the session to accepting edits. Later
 edits then need no permission at all, so no card appears for them.
 
+## How a question goes
+
+A question of Claude's (`AskUserQuestion`) stands on the display for up to ten minutes
+(`questionHoldSeconds`), and in the app at the same time.
+
+| Outcome | What happened |
+|---|---|
+| Sent | You tapped **Send**; the answers are on their way to Claude Code. |
+| Answered | Claude Code went on with exactly these answers. |
+| Not confirmed | Nothing was heard for 5 s: look in the app whether it still asks. |
+| Decided in the app | You answered in the app, or were faster there. |
+| Handed to the app, time is up | The question waits in the app, listed under "Answer in the app"; also when Claude Code closed the connection before. |
+
+The display sends only which of the options you tapped; the hub puts in the words of the question it holds.
+**An answer is not a permission:** where the session asks first, Claude still asks before it runs a tool that
+needs your permission. In auto mode, Claude Code's own check may take your answer as consent, and in the other
+modes that pass Stellwerk by, Claude can act on it at once. The card says which of these applies, by the mode
+the hub saw last; a change in the app shows with the session's next event.
+
+Permissions stand above questions, since they wait for a shorter time.
+
+Some questions stay in the app: those with something the card would not show (a preview, answers filled in
+beforehand, an unknown field), with texts that repeat or are very long, those of subagents, all of sessions
+outside the desktop app, the same one asked twice at once, and more than three at once of a session or ten in all.
+
 ## The hooks
 
-`stellwerk hooks install` adds these HTTP hooks, all to `http://127.0.0.1:4780/hooks/claude-code` with the
-header `Authorization: Bearer $STELLWERK_TOKEN`:
+`stellwerk hooks install` adds these HTTP hooks, all to `http://127.0.0.1:4780/hooks/claude-code` (the one
+for questions to `…/hooks/claude-code/question`) with the header `Authorization: Bearer $STELLWERK_TOKEN`:
 
 | Event | Used for | Timeout |
 |---|---|---|
 | `UserPromptSubmit` | working | 3 s |
-| `PermissionRequest` | the card; the hub holds the request | 90 s |
+| `PermissionRequest` | the card; the hub holds the request (a question goes straight back) | 90 s |
+| `PermissionRequest`, only `AskUserQuestion` | the card for Claude's questions | 620 s |
 | `Notification` | waiting for you (`idle_prompt`, `agent_needs_input`, `elicitation_dialog`, `permission_prompt`); other types are named once in `hub.log` | 3 s |
 | `Elicitation` | an MCP server asks something during its tool call: answered at once and empty, so the app shows its own dialog; named once per server in `hub.log` | 3 s |
 | `PostToolUse`, `PostToolUseFailure` | working; a card allowed in the app goes at once | 3 s |
@@ -525,10 +555,12 @@ header `Authorization: Bearer $STELLWERK_TOKEN`:
 | `SubagentStart`, `SubagentStop` | counting subagents (pairs by `agent_id`) | 3 s |
 | `SessionEnd` | ended, hidden after 10 minutes | 1 s |
 
-The short timeouts keep a hung hub from slowing Claude Code down. None of the hooks blocks Claude Code
+Questions have a hook of their own, so that they can wait longer than a permission; without it they are
+answered in the app, as before 0.13.0. The short timeouts keep a hung hub from slowing Claude Code down. None of the hooks blocks Claude Code
 when the hub is not running. There is no `SessionStart` hook, because that event takes no HTTP hooks: a
 session appears with its first event, which in the desktop app is the first prompt.
-`stellwerk hooks uninstall` removes exactly these entries and the environment variable.
+`stellwerk hooks uninstall` removes exactly these entries and the environment variable. Before you go back to
+a version older than 0.13.0, run it with this one: older versions do not know the hook for questions.
 
 ## Configuration
 
@@ -545,7 +577,8 @@ session appears with its first event, which in the desktop app is the first prom
 |---|---|
 | `port` | Port on 127.0.0.1. After a change run `stellwerk hooks install` again. The address cannot be changed. |
 | `holdSeconds` | How long a request waits on the display before it goes back to the app: 10 to 80 (at least 10 s below the hook timeout of 90 s). |
-| `sound` | A soft chime for each new request. |
+| `questionHoldSeconds` | How long a question of Claude's can be answered on the display before only the app has it: 10 to 600, ten minutes by default. |
+| `sound` | A soft chime for each new request or question. |
 | `nightFrom`, `nightTo` | The night by the display's clock, as "HH:MM" (e.g. "23:00" and "07:00", also over midnight); both or neither, none by default. At night the display rests after a minute with nothing new, also when `quietAfterMinutes` is 0, and goes darker than by day, still readable; what wakes it by day wakes it then too. |
 | `nightSound` | The tones at night, with `sound` on: `"quiet"` (by default) at a quarter of their loudness, `"off"` none, `"on"` as by day. The display shows a new request at night all the same. |
 | `remindAfterSeconds` | An open request reminds after this many seconds: its card pulses (a frame without motion), and with `sound` the tones come once more: 0 (never) to 300, 20 by default. |
@@ -571,7 +604,7 @@ Restart the hub after a change.
 | `%APPDATA%\stellwerk\config.json` | Configuration |
 | `%LOCALAPPDATA%\stellwerk\token` | The hook token; only your Windows user can read it |
 | `%LOCALAPPDATA%\stellwerk\display.html` | The display's start file with the key that signs it in, written by the hub; only your Windows user can read it |
-| `%LOCALAPPDATA%\stellwerk\audit.jsonl` | Audit log: every permission request with time, session (and its title), whose agent, project, tool, input and outcome; the hub reads its end at a start for the last decisions |
+| `%LOCALAPPDATA%\stellwerk\audit.jsonl` | Audit log: every permission request and every question held for the display, with the answers sent from there, with time, session (and its title), whose agent, project, tool, input and outcome; the hub reads its end at a start for the last decisions |
 | `%LOCALAPPDATA%\stellwerk\debug-raw.jsonl` | Raw hook data, only in debug mode |
 | `%LOCALAPPDATA%\stellwerk\hub.log` | Messages of the hub started at logon |
 | `%LOCALAPPDATA%\stellwerk\edge-display\` | Edge profile of the display started at logon |
@@ -609,6 +642,10 @@ Restart the hub after a change.
 - Decisions travel only over the display's WebSocket. The hub checks `Host` and `Origin` (against
   DNS rebinding and foreign pages) and the page token. A broken
   or oversized message closes only its own connection.
+- Only for questions does the hub send Claude Code a tool's input, and only for `AskUserQuestion`: the
+  questions exactly as they came, with the labels of the options tapped. The display names options by number,
+  never by text; a number that was not offered is refused, and so is an answer to anything but a question. A
+  question whose form the hub does not know completely gets no card.
 - Nothing is allowed automatically: no rules, no "always allow". A question of an MCP server
   (`Elicitation`) the hub never answers; the app asks you itself.
 - The hub starts no programs, except that `serve` runs `icacls` (fixed arguments, no shell) when it
@@ -653,7 +690,7 @@ Restart the hub after a change.
 - `stellwerk hardware install` downloads one file, pinned by size and SHA-256, and unpacks it only into
   its own folder in Program Files. LibreHardwareMonitor runs with administrator rights; its web server
   needs a password and is closed to other machines by a firewall rule.
-- Hook requests are limited to 1 MB, open requests to 20 at a time.
+- Hook requests are limited to 1 MB; at a time, 20 permission requests and 10 questions are held at most.
 
 Details and how to report a problem: [SECURITY.md](SECURITY.md).
 
@@ -745,6 +782,7 @@ npm run package                # build/: stellwerk-VERSION.zip and SHA256SUMS, r
 node tools/check-browser.ts    # in a real Edge (after the build): the display's sign-in
 node tools/check-monitors.ts   # many failing monitors scroll to the last one
 node tools/check-columns.ts    # the agents and the waiting column, a card far down
+node tools/check-questions.ts  # questions: all of them readable, picked by finger and keys, what is sent
 node tools/check-quiet.ts      # the display at rest: dims, what wakes it
 node tools/check-screens.ts    # the pages: swipe, tabs, arrow keys, back to the first for a new request
 node dist/cli.js serve --debug-raw --simulate-hang

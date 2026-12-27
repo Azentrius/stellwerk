@@ -30,6 +30,7 @@ test('without a file every setting has its default', () => {
   assert.deepEqual(loadConfig(path.join(tempDir(), 'config.json')), {
     port: 4780,
     holdSeconds: 60,
+    questionHoldSeconds: 600,
     sound: false,
     nightSound: 'quiet',
     quietAfterMinutes: 10,

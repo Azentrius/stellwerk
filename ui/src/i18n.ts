@@ -149,6 +149,15 @@ export interface Texts {
   notOpen: string;
   /** A tap on a card that had only just come or moved there. */
   tooSoon: string;
+  /** The hub did not take an answer, which should not happen: it was not one of those offered. */
+  notTaken: string;
+  /** The main button below questions. */
+  send: string;
+  severalAnswers: string;
+  /** What a question's card is called, in place of the tool. */
+  question: string;
+  /** Below the questions: what an answer means, by how the session handles permissions. */
+  answerNote: { asks: (mode: string) => string; auto: string; free: string };
   /** The button in a session's details that opens it in its app ("Claude", "Codex"). */
   openIn: (app: string) => string;
   /** A tap on a pull request opens it in the browser: its tooltip. */
@@ -313,6 +322,9 @@ const en: Texts = {
     'decided-in-app': 'Decided in the app',
     aborted: 'Cancelled',
     'timed-out': 'Time is up, continue in the app',
+    'answer-sent': 'Sent',
+    answered: 'Answered',
+    'answer-unconfirmed': 'Not confirmed, look in the app',
   },
   hubConnected: 'Hub connected',
   hubDisconnected: 'Hub disconnected, reconnecting',
@@ -385,6 +397,9 @@ const en: Texts = {
     'decided-in-app': 'In the app',
     aborted: 'Cancelled',
     'timed-out': 'Time up',
+    'answer-sent': 'Sent',
+    answered: 'Answered',
+    'answer-unconfirmed': 'Not confirmed',
   },
   restingHide: (n) => (n === 1 ? 'Hide the one at rest' : `Hide the ${n} at rest`),
   providers: { claude: 'Claude', codex: 'Codex' },
@@ -395,6 +410,15 @@ const en: Texts = {
   alreadyDecided: 'Already decided.',
   notOpen: 'This request is no longer open.',
   tooSoon: 'The card had only just moved there. Tap again.',
+  notTaken: 'That answer was not taken. Answer in the app.',
+  send: 'Send',
+  severalAnswers: 'Several answers possible',
+  question: 'Question',
+  answerNote: {
+    asks: (mode) => `Mode last seen: "${mode}". An answer allows no tool call.`,
+    auto: 'In auto mode your answer can count as consent.',
+    free: 'The agent can act on your answer without asking again.',
+  },
   openIn: (app) => `Open in ${app}`,
   openPull: 'Open in the browser',
   openMonitor: 'Open in Uptime Kuma',
@@ -551,6 +575,9 @@ const de: Texts = {
     'decided-in-app': 'In der App entschieden',
     aborted: 'Abgebrochen',
     'timed-out': 'Zeit abgelaufen, weiter in der App',
+    'answer-sent': 'Gesendet',
+    answered: 'Beantwortet',
+    'answer-unconfirmed': 'Nicht bestätigt, sieh in der App nach',
   },
   hubConnected: 'Hub verbunden',
   hubDisconnected: 'Hub getrennt, verbinde neu',
@@ -623,6 +650,9 @@ const de: Texts = {
     'decided-in-app': 'In der App',
     aborted: 'Abgebrochen',
     'timed-out': 'Zeit abgelaufen',
+    'answer-sent': 'Gesendet',
+    answered: 'Beantwortet',
+    'answer-unconfirmed': 'Nicht bestätigt',
   },
   restingHide: (n) => (n === 1 ? 'Ruhende ausblenden' : `${n} ruhende ausblenden`),
   providers: { claude: 'Claude', codex: 'Codex' },
@@ -633,6 +663,15 @@ const de: Texts = {
   alreadyDecided: 'Bereits entschieden.',
   notOpen: 'Diese Anfrage ist nicht mehr offen.',
   tooSoon: 'Die Karte war gerade erst dorthin gerückt. Tipp noch einmal.',
+  notTaken: 'Diese Antwort wurde nicht angenommen. Antworte in der App.',
+  send: 'Senden',
+  severalAnswers: 'Mehrere Antworten möglich',
+  question: 'Frage',
+  answerNote: {
+    asks: (mode) => `Modus zuletzt: „${mode}“. Eine Antwort erlaubt keinen Werkzeugaufruf.`,
+    auto: 'Im Auto-Modus kann deine Antwort als Zustimmung zählen.',
+    free: 'Der Agent kann nach deiner Antwort handeln, ohne noch einmal zu fragen.',
+  },
   openIn: (app) => `In ${app} öffnen`,
   openPull: 'Im Browser öffnen',
   openMonitor: 'In Uptime Kuma öffnen',

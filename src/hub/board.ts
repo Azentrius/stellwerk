@@ -8,6 +8,7 @@ import type {
   PermissionOutcome,
   PermissionView,
   Provider,
+  QuestionView,
   SessionMode,
   SessionStatus,
   SessionView,
@@ -16,6 +17,7 @@ import type {
 } from '../shared/protocol.js';
 import { isOther, type HookEvent, type PermissionRequestEvent } from './hook-input.ts';
 import { APP_SESSION, sessionLink } from './links.ts';
+import { QUESTION_TOOL, sameAnswers } from './questions.ts';
 
 /** Ended sessions disappear after this time. */
 export const ENDED_VISIBLE_MS = 10 * 60_000;
@@ -24,6 +26,12 @@ export const SETTLED_VISIBLE_MS = 6_000;
 /** Sessions without any event for this long are forgotten; their next event brings them back. */
 export const IDLE_FORGET_MS = 12 * 60 * 60_000;
 export const MAX_SESSIONS = 100;
+/** Per session, so many requests allowed on the display are remembered until their tool reports. */
+const MAX_ALLOWED_KEPT = 50;
+/** And no longer than this: by then its tool reported, or never will. */
+const ALLOWED_KEPT_MS = 10 * 60_000;
+/** Per session, so many questions are remembered as open. */
+const MAX_ASKED = 50;
 
 /**
  * A context window as the agent names it: the desktop app's own figure (from its usage tool), which is what
@@ -67,7 +75,8 @@ export function showsNotification(type: string): boolean {
 /**
  * Tools the user answers in the app, and what the session then waits for. They arrive as PermissionRequest,
  * but a bare allow does not answer them: Claude Code wants the answers, or the plan, back as `updatedInput`
- * and otherwise goes on waiting. So they get no card.
+ * and otherwise goes on waiting. So they get no card. Questions come a second time through a hook of their own,
+ * which holds them for the display (addPermission with `questions`).
  */
 export const ANSWERED_IN_APP: Readonly<Record<string, 'question' | 'plan'>> = { AskUserQuestion: 'question', ExitPlanMode: 'plan' };
 
@@ -127,6 +136,13 @@ interface Session {
    * arrival (Permission.order), `since` when it went to the app.
    */
   subagentAppRequests: Map<string, { agentId: string; tool: string; inputKey: string; order: number; since: number }>;
+  /**
+   * Requests allowed on the display whose tool has not reported yet, oldest first. Its PostToolUse belongs to
+   * them, not to a second request with the same input that is still open.
+   */
+  allowedHere: Array<{ agentId: string | null; tool: string; inputKey: string; order: number; at: number }>;
+  /** Questions (AskUserQuestion) without an answer so far, wherever they stand, in the order they were asked. */
+  asked: AskedQuestion[];
   /** How full the context is, from the transcript; null until read. */
   context: ContextUsage | null;
   /** The window that applies, as the agent named it; null: only assumed from the model (context.ts). */
@@ -155,6 +171,26 @@ interface Session {
   appSession: string | null;
   lastActivity: number;
   endedAt: number | null;
+}
+
+/**
+ * A question of an agent, open until its tool ran, the turn ended or a new prompt came. Each comes over two
+ * hooks, in either order: the one for every event (`seen`) and its own (`held`), so it is open as often as the
+ * larger of the two says. Where the display has it, it waits there; otherwise in the app.
+ */
+interface AskedQuestion {
+  agentId: string | null;
+  /** What was asked, to compare; null when the event did not say. */
+  key: string | null;
+  question: string | null;
+  since: number;
+  seen: number;
+  held: number;
+  /**
+   * Nobody knows whether it still stands: an answer sent was not confirmed, or Claude Code hung up. Until the
+   * main agent's next tool it is taken to; asked again, it counts from the start.
+   */
+  unsure: boolean;
 }
 
 /** Any status but waiting; whatever the session waited for is over, and how its last turn ended. */
@@ -194,6 +230,11 @@ function firstQuestion(input: Record<string, unknown> | undefined): string | nul
   return questionText(q.question) ?? questionText(q.title);
 }
 
+/** What a question tool asks, comparable: PostToolUse adds the answers, so only the questions count. */
+function questionsKey(input: Record<string, unknown> | undefined): string | null {
+  return Array.isArray(input?.questions) ? canonicalJson(input.questions) : null;
+}
+
 /** What the end-of-turn box waits for: an answer to its question, some input, or nothing. */
 function wrapUpOf(input: Record<string, unknown> | undefined): Session['wrapUp'] {
   const question = questionText(input?.ask);
@@ -213,6 +254,11 @@ export interface Permission {
   /** Counts up with every request, so the older of two is known even when they arrived in the same ms. */
   order: number;
   mcpServer: string | null;
+  /** What the agent asks, when it asks something instead of a permission (questions.ts). */
+  questions: QuestionView[] | null;
+  /** The answer sent from a display: the numbers picked, and the words Claude Code got. */
+  choices: number[][] | null;
+  answers: Record<string, string> | null;
   receivedAt: number;
   holdUntil: number;
   outcome: PermissionOutcome | null;
@@ -241,8 +287,13 @@ export class Board {
     // A subagent's request at the app's card is over when the subagent stops, at the end of the turn or a
     // new prompt; or when its own tool ran or failed (matched together with the held requests, below).
     const name = event.hook_event_name;
-    if (name === 'UserPromptSubmit' || name === 'Stop' || name === 'Interrupt' || name === 'SessionEnd') session.subagentAppRequests.clear();
-    else if (agentId !== null && name === 'SubagentStop') {
+    if (name === 'UserPromptSubmit' || name === 'Stop' || name === 'Interrupt' || name === 'SessionEnd') {
+      session.subagentAppRequests.clear();
+      session.allowedHere = session.allowedHere.filter((r) => r.agentId !== null && name !== 'SessionEnd');
+      if (agentId === null) session.asked = [];
+    } else if (agentId !== null && name === 'SubagentStop') {
+      session.allowedHere = session.allowedHere.filter((r) => r.agentId !== agentId);
+      session.asked = session.asked.filter((q) => q.agentId !== agentId);
       for (const [id, request] of session.subagentAppRequests) if (request.agentId === agentId) session.subagentAppRequests.delete(id);
     }
 
@@ -292,6 +343,9 @@ export class Board {
         if (event.hook_event_name === 'PostToolUse' && ASYNC_QUESTION_TOOLS.has(event.tool_name) && agentId === null) {
           session.openQuestion = { question: firstQuestion(event.tool_input), since: now };
         }
+        if (event.tool_name === QUESTION_TOOL) return this.endQuestion(session, agentId, event.tool_input, event.hook_event_name === 'PostToolUseFailure', now);
+        // The main agent went on, so what nobody was sure of is over.
+        if (agentId === null) session.asked = session.asked.filter((q) => q.agentId !== null || !q.unsure);
         return this.endToolRequest(session, agentId, event.tool_name, event.tool_input, now);
       }
 
@@ -300,7 +354,7 @@ export class Board {
         // permission_prompt comes a few seconds after every request; while the display holds it, nothing changes.
         if (type === 'permission_prompt' && this.pendingOf(session.id).length > 0) return [];
         // It comes after a question and a plan as well, and says less than what is known.
-        if (type === 'permission_prompt' && session.base === 'waiting' && (session.waitingFor === 'question' || session.waitingFor === 'plan')) return [];
+        if (type === 'permission_prompt' && (session.asked.length > 0 || (session.base === 'waiting' && (session.waitingFor === 'question' || session.waitingFor === 'plan')))) return [];
         const reason = WAITING_NOTIFICATIONS[type];
         if (reason) waitFor(session, reason, now);
         return [];
@@ -329,11 +383,19 @@ export class Board {
     }
   }
 
-  /** Puts a permission request on the display. */
-  addPermission(id: string, event: PermissionRequestEvent, now: number, holdMs: number, provider: Provider = 'claude'): Permission {
+  /** Puts a permission request on the display, or with `questions` what the agent asks. */
+  addPermission(
+    id: string,
+    event: PermissionRequestEvent,
+    now: number,
+    holdMs: number,
+    provider: Provider = 'claude',
+    questions: QuestionView[] | null = null,
+  ): Permission {
     const session = this.touch(event, now, provider);
     // The main agent asking for a permission means working; while the card is open the status shows
     // 'permission'. A subagent's request leaves the main agent's status (a question it asked) as it is.
+    if (questions) this.note(session, event, 'held', now);
     if (session.base !== 'ended' && (event.agent_id ?? null) === null) setStatus(session, 'working');
     const permission: Permission = {
       id,
@@ -341,9 +403,12 @@ export class Board {
       agentId: event.agent_id ?? null,
       tool: event.tool_name,
       input: event.tool_input,
-      inputKey: canonicalJson(event.tool_input),
+      inputKey: questions ? questionsKey(event.tool_input)! : canonicalJson(event.tool_input),
       order: ++this.requestsReceived,
       mcpServer: event.mcp_server?.name ?? null,
+      questions,
+      choices: null,
+      answers: null,
       receivedAt: now,
       holdUntil: now + holdMs,
       outcome: null,
@@ -353,9 +418,97 @@ export class Board {
     return permission;
   }
 
+  /** The answer picked on a display, on its way to Claude Code. False unless it is an open question. */
+  answer(id: string, choices: number[][], answers: Record<string, string>, now: number): boolean {
+    const permission = this.permissions.get(id);
+    if (!permission?.questions || !this.settle(id, 'answer-sent', now)) return false;
+    permission.choices = choices;
+    permission.answers = answers;
+    return true;
+  }
+
+  /**
+   * Claude Code has not said that the answer arrived. False when it has, or the card is gone. The question may
+   * still stand in the app then, where the session goes on waiting for it (openInApp).
+   */
+  unconfirmed(id: string, now: number): boolean {
+    const permission = this.permissions.get(id);
+    if (permission?.outcome !== 'answer-sent') return false;
+    permission.outcome = 'answer-unconfirmed';
+    permission.resolvedAt = now;
+    this.doubt(permission);
+    return true;
+  }
+
+  /** Claude Code hung up on a question, unanswered as far as anybody knows. False unless it was open. */
+  hungUp(id: string, now: number): boolean {
+    if (!this.settle(id, 'handed-to-app', now)) return false;
+    this.doubt(this.permissions.get(id)!);
+    return true;
+  }
+
+  private doubt(permission: Permission): void {
+    const asked = this.sessions.get(permission.sessionId)?.asked.find((q) => q.agentId === permission.agentId && q.key === permission.inputKey);
+    if (asked) asked.unsure = true;
+  }
+
   /** A question or a plan (see ANSWERED_IN_APP): no card, the session waits for the answer in the app. */
   askUser(event: PermissionRequestEvent, now: number, provider: Provider = 'claude'): void {
-    waitFor(this.touch(event, now, provider), ANSWERED_IN_APP[event.tool_name] ?? 'question', now, firstQuestion(event.tool_input));
+    const session = this.touch(event, now, provider);
+    if (event.tool_name !== QUESTION_TOOL) return waitFor(session, ANSWERED_IN_APP[event.tool_name] ?? 'question', now, firstQuestion(event.tool_input));
+    // Whatever the main agent waited for before is over; what a subagent asks leaves its status as it is.
+    if (session.base !== 'ended' && (event.agent_id ?? null) === null) setStatus(session, 'working');
+    this.note(session, event, 'seen', now);
+  }
+
+  /** Whether the same question came over its own hook before and is still open: two of them cannot be told apart. */
+  asksAgain(event: PermissionRequestEvent): boolean {
+    return (this.sessions.get(event.session_id)?.asked ?? []).some((q) => q.agentId === (event.agent_id ?? null) && q.key === questionsKey(event.tool_input) && q.held > 0 && !q.unsure);
+  }
+
+  private note(session: Session, event: PermissionRequestEvent, how: 'seen' | 'held', now: number): void {
+    const agentId = event.agent_id ?? null;
+    const key = questionsKey(event.tool_input);
+    let asked = session.asked.find((q) => q.agentId === agentId && q.key === key);
+    if (asked?.unsure) {
+      session.asked = session.asked.filter((q) => q !== asked);
+      asked = undefined;
+    }
+    if (!asked) {
+      asked = { agentId, key, question: firstQuestion(event.tool_input), since: now, seen: 0, held: 0, unsure: false };
+      session.asked = [...session.asked, asked].slice(-MAX_ASKED);
+    }
+    asked[how]++;
+  }
+
+  /** One of them was answered, or is gone. */
+  private over(session: Session, asked: AskedQuestion): void {
+    asked.seen = Math.max(0, asked.seen - 1);
+    asked.held = Math.max(0, asked.held - 1);
+    asked.unsure = false;
+    if (asked.seen + asked.held === 0) session.asked = session.asked.filter((q) => q !== asked);
+  }
+
+  /** Whether a question waits in the app: not on the display, and no answer on its way from there. */
+  private openInApp(session: Session, asked: AskedQuestion): boolean {
+    let here = 0;
+    for (const p of this.permissions.values()) {
+      if (p.sessionId === session.id && p.questions && p.agentId === asked.agentId && p.inputKey === asked.key && (p.outcome === null || p.outcome === 'answer-sent')) here++;
+    }
+    return Math.max(asked.seen, asked.held) > here;
+  }
+
+  /** What the session waits for in the app; first the question asked longest ago. Null when nothing. */
+  private waitingInApp(session: Session): ReturnType<typeof waitingOf> {
+    if (session.base === 'ended') return null;
+    const asked = session.asked.find((q) => this.openInApp(session, q));
+    const waiting = !session.openQuestion && asked ? { reason: 'question' as const, since: asked.since, question: asked.question } : waitingOf(session);
+    // Next to a card on the display, the mere next prompt is nothing to wait for; nor is the input a notification
+    // asks for next to one of the main agent, which may well mean that card.
+    const cards = this.pendingOf(session.id);
+    if (waiting?.reason === 'idle' && cards.length > 0) return null;
+    if (waiting?.reason === 'input' && cards.some((p) => p.agentId === null)) return null;
+    return waiting;
   }
 
   /** A name from elsewhere than the session's events (a transcript, Codex' session index); true when it changed. */
@@ -514,6 +667,10 @@ export class Board {
     permission.outcome = outcome;
     permission.resolvedAt = now;
     const session = this.sessions.get(permission.sessionId);
+    if (session && outcome === 'allowed') {
+      const { agentId, tool, inputKey, order } = permission;
+      session.allowedHere = [...session.allowedHere, { agentId, tool, inputKey, order, at: now }].slice(-MAX_ALLOWED_KEPT);
+    }
     if (session && session.base !== 'ended' && permission.agentId !== null) {
       // A subagent's request: the main agent's status (a question it asked, and since when) stays. One that
       // goes on to the app's card is kept apart, so the session still says something waits in the app.
@@ -527,7 +684,7 @@ export class Board {
           since: now,
         });
       }
-    } else if (session && session.base !== 'ended') {
+    } else if (session && session.base !== 'ended' && !permission.questions) {
       if (outcome === 'allowed' || outcome === 'denied') setStatus(session, 'working');
       // The app's own card stays open and waits for the user.
       else if (outcome === 'handed-to-app' || outcome === 'timed-out') waitFor(session, 'permission', now);
@@ -567,7 +724,7 @@ export class Board {
     const sessions = [...this.sessions.values()]
       .map((s): SessionView => {
         const status = this.statusOf(s);
-        const waiting = status === 'waiting' ? waitingOf(s) : null;
+        const waiting = this.waitingInApp(s);
         return {
           id: s.id,
           provider: s.provider,
@@ -595,9 +752,9 @@ export class Board {
       })
       .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.lastActivity - a.lastActivity);
 
-    // The oldest first. A settled one keeps its place until it goes, so no other card takes it while a finger
-    // is on its way there.
-    const inOrder = [...this.permissions.values()].sort((a, b) => a.receivedAt - b.receivedAt);
+    // Permissions before questions, which stand much longer and would hide them; the oldest first. A settled one
+    // keeps its place until it goes, so no other card takes it while a finger is on its way there.
+    const inOrder = [...this.permissions.values()].sort((a, b) => Number(a.questions !== null) - Number(b.questions !== null) || a.receivedAt - b.receivedAt);
     const permissions = inOrder.map((p): PermissionView => {
       const session = this.sessions.get(p.sessionId);
       return {
@@ -608,7 +765,10 @@ export class Board {
         project: session?.project ?? projectName(session?.cwd ?? ''),
         title: session?.title ?? null,
         tool: p.tool,
-        input: p.input,
+        input: p.questions ? {} : p.input,
+        questions: p.questions,
+        choices: p.choices,
+        mode: session?.mode ?? null,
         mcpServer: p.mcpServer,
         receivedAt: p.receivedAt,
         holdUntil: p.holdUntil,
@@ -621,15 +781,17 @@ export class Board {
 
   private statusOf(session: Session): SessionStatus {
     if (session.base === 'ended') return 'ended';
-    if (this.pendingOf(session.id).length > 0) return 'permission';
-    return waitingOf(session) ? 'waiting' : session.base;
+    const pending = this.pendingOf(session.id);
+    if (pending.length > 0) return pending.every((p) => p.questions) ? 'waiting' : 'permission';
+    return this.waitingInApp(session) ? 'waiting' : session.base;
   }
 
   /**
    * A tool ran or failed: it ends at most one request of the same agent and tool, still held or already at
    * the app's card, in one choice over both. With the input it is the oldest request with that input; a
    * second one with the same input stays open. Without the input it is the only candidate there is; with
-   * more than one, the match is unsure and nothing ends. A held request ends as decided in the app.
+   * more than one, the match is unsure and nothing ends. A held request ends as decided in the app. One
+   * allowed on the display comes first: it is its own tool that ran.
    */
   private endToolRequest(session: Session, agentId: string | null, tool: string, input: Record<string, unknown> | undefined, now: number): Settlement[] {
     type Candidate = { order: number; inputKey: string; end: () => Settlement[] };
@@ -646,10 +808,57 @@ export class Board {
           return [];
         },
       }));
-    const candidates = [...held, ...atApp].sort((a, b) => a.order - b.order);
+    const allowed = session.allowedHere
+      .filter((r) => r.agentId === agentId && r.tool === tool && now - r.at < ALLOWED_KEPT_MS)
+      .map((r): Candidate => ({
+        order: r.order,
+        inputKey: r.inputKey,
+        end: () => {
+          session.allowedHere = session.allowedHere.filter((other) => other !== r);
+          return [];
+        },
+      }));
+    const candidates = [...allowed, ...[...held, ...atApp].sort((a, b) => a.order - b.order)];
     const inputKey = input ? canonicalJson(input) : null;
     const match = inputKey !== null ? candidates.find((c) => c.inputKey === inputKey) : candidates.length === 1 ? candidates[0] : undefined;
     return match ? match.end() : [];
+  }
+
+  /**
+   * A question was answered, here or in the app: PostToolUse carries what was asked and the answers. It ends the
+   * card with the same questions, first one whose answer was sent from here. That one is answered when the
+   * answers are the ones sent; with others the app was faster, and when the tool failed nobody knows. Without what
+   * was asked, only the single one there is.
+   */
+  private endQuestion(session: Session, agentId: string | null, input: Record<string, unknown> | undefined, failed: boolean, now: number): Settlement[] {
+    const key = questionsKey(input);
+    const mine = session.asked.filter((q) => q.agentId === agentId);
+    const over = mine.find((q) => q.key === key) ?? (key === null && mine.length === 1 ? mine[0] : undefined);
+    if (over) this.over(session, over);
+    if (agentId !== null) return [];
+    const waiting = [...this.permissions.values()]
+      .filter((p) => p.sessionId === session.id && p.questions && (p.outcome === null || p.outcome === 'answer-sent' || p.outcome === 'answer-unconfirmed'))
+      .sort((a, b) => a.order - b.order);
+    const asked = key !== null ? waiting.filter((p) => p.inputKey === key) : waiting.length === 1 ? waiting : [];
+    const card = asked.find((p) => p.answers && sameAnswers(input, p.answers)) ?? asked.find((p) => p.outcome === null) ?? asked[0];
+    if (!card) return [];
+    if (card.answers) {
+      const same = failed ? null : sameAnswers(input, card.answers);
+      if (same === null && (!failed || card.outcome === 'answer-unconfirmed')) return [];
+      card.outcome = same === null ? 'answer-unconfirmed' : same ? 'answered' : 'decided-in-app';
+      if (same === false) card.choices = card.answers = null;
+    } else {
+      card.outcome = 'decided-in-app';
+    }
+    card.resolvedAt = now;
+    return [{ permission: card, outcome: card.outcome }];
+  }
+
+  /** Questions on the display, of one session or of all. */
+  openQuestions(sessionId?: string): number {
+    let count = 0;
+    for (const p of this.permissions.values()) if (p.outcome === null && p.questions && (sessionId === undefined || p.sessionId === sessionId)) count++;
+    return count;
   }
 
   private pendingOf(sessionId: string): Permission[] {
@@ -697,6 +906,8 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     wrapUp: null,
     openQuestion: null,
     subagentAppRequests: new Map(),
+    allowedHere: [],
+    asked: [],
     context: null,
     window: null,
     windowConfigured: false,
@@ -735,8 +946,8 @@ function fitWindow(session: Session): void {
 }
 
 /**
- * What a session waits for, most telling first: a question the main agent asked without waiting, the main
- * agent's own question, input or permission, a subagent's request open at the app's card, and last the
+ * What a session waits for besides questions (Board.waitingInApp), most telling first: a question the main agent
+ * asked without waiting, the main agent's own question, input or permission, a subagent's request open at the app's card, and last the
  * mere next prompt. Null when it waits for nothing.
  */
 function waitingOf(session: Session): { reason: WaitingFor; since: number | null; question: string | null } | null {

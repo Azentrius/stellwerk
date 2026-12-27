@@ -9,6 +9,7 @@ import {
   formatSettings,
   hookUrl,
   isStellwerkHandler,
+  questionHookUrl,
   lineDiff,
   stellwerkHooks,
   withStellwerkHooks,
@@ -44,6 +45,13 @@ test("every hook goes to the local hub with the token header, the app's id of th
   }
   const timeout = (event: string) => (hooks[event]![0]!.hooks![0] as Record<string, unknown>).timeout;
   assert.equal(timeout('PermissionRequest'), 90);
+  // Only questions have a second hook, at an address of its own; the one for every tool stays as it is.
+  const [every, questions, ...more] = hooks.PermissionRequest!;
+  assert.deepEqual([every!.matcher, questions!.matcher, more.length], [undefined, 'AskUserQuestion', 0]);
+  const own = questions!.hooks![0] as Record<string, unknown>;
+  assert.equal(own.url, 'http://127.0.0.1:4780/hooks/claude-code/question');
+  assert.equal(own.timeout, 620);
+  assert.deepEqual([own.headers, own.allowedEnvVars, own.onFailure], [(every!.hooks![0] as Record<string, unknown>).headers, [TOKEN_ENV, 'CLAUDE_CODE_HOST_SESSION_ID'], undefined]);
   assert.equal(timeout('UserPromptSubmit'), 3);
   assert.equal(timeout('SessionEnd'), 1);
   // Every notification type, so the hub can name the ones it does not show; an MCP server's question is
@@ -88,7 +96,9 @@ test('only URLs of the local hook path count as Stellwerk', () => {
   assert.equal(isStellwerkHandler({ url: hookUrl(4780) }), true);
   assert.equal(isStellwerkHandler({ url: 'http://127.0.0.1:1234/hooks/claude-code' }), true);
   assert.equal(isStellwerkHandler({ url: 'http://localhost:4780/hooks/claude-code' }), false);
+  assert.equal(isStellwerkHandler({ url: questionHookUrl(4780) }), true);
   assert.equal(isStellwerkHandler({ url: 'http://127.0.0.1:4780/hooks/claude-code/x' }), false);
+  assert.equal(isStellwerkHandler({ url: 'http://127.0.0.1:4780/hooks/claude-code/question/x' }), false);
   assert.equal(isStellwerkHandler({ url: 'http://127.0.0.12:4780/hooks/claude-code' }), false);
   assert.equal(isStellwerkHandler({ command: 'curl http://127.0.0.1:4780/hooks/claude-code' }), false);
   assert.equal(isStellwerkHandler(null), false);
