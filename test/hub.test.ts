@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -19,6 +20,7 @@ import {
   DISPLAY_LOGIN_PATH,
   displayKey,
   displayStartPage,
+  hookToken,
   MAX_OPEN_PERMISSIONS,
   REJECTION_HINT_MS,
   REJECTION_LOG_INTERVAL_MS,
@@ -93,7 +95,8 @@ function call(
   return { reply, abort: () => req.destroy() };
 }
 
-const AUTH = { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' };
+/** As the hooks send it: their own token, derived from the secret. */
+const AUTH = { Authorization: `Bearer ${hookToken(TOKEN)}`, 'Content-Type': 'application/json' };
 /** The display's sign-in as its start file sends it; the answer is the page with the page token. */
 function signIn(port: number, headers: Record<string, string> = {}) {
   return call(port, {
@@ -329,7 +332,7 @@ describe('security checks', () => {
     const body = { hook_event_name: 'Stop', session_id: 'x' };
     assert.equal((await call(port, { headers: { 'Content-Type': 'application/json' }, body }).reply).status, 401);
     assert.equal((await call(port, { headers: { ...AUTH, Authorization: `Bearer ${'b'.repeat(64)}` }, body }).reply).status, 401);
-    assert.equal((await call(port, { headers: { ...AUTH, Authorization: TOKEN }, body }).reply).status, 401);
+    assert.equal((await call(port, { headers: { ...AUTH, Authorization: hookToken(TOKEN) }, body }).reply).status, 401);
     assert.equal((await call(port, { headers: { ...AUTH, 'Content-Type': 'text/plain' }, body }).reply).status, 415);
     assert.equal((await call(port, { headers: { Authorization: AUTH.Authorization }, body }).reply).status, 415);
     assert.equal(hub.board.sessions.size, 0);
@@ -562,13 +565,41 @@ describe('rejections on the console', () => {
     assert.equal(lines.length, expected.length, lines.join('\n'));
     expected.forEach((pattern, i) => assert.match(lines[i]!, pattern));
     for (const line of lines) {
-      assert.doesNotMatch(line, new RegExp(TOKEN));
+      assert.doesNotMatch(line, new RegExp(`${TOKEN}|${hookToken(TOKEN)}`));
       assert.doesNotMatch(line, new RegExp(WRONG));
       assert.match(line, /^\d\d:\d\d:\d\d {2}Rejected /);
     }
   });
 
-  test('an empty "Bearer " (STELLWERK_TOKEN not set for Claude Code) counts as no token', async () => {
+  test("the hooks' own token reports events and does nothing else: no sign-in, no display connection", async () => {
+    const { port, hub } = await startTestHub();
+    const own = hookToken(TOKEN);
+    assert.match(own, /^[0-9a-f]{64}$/);
+    assert.equal((await call(port, { headers: AUTH, body: STOP }).reply).status, 200);
+    assert.equal(hub.board.sessions.size, 1, 'an event is taken');
+    // The token itself, and everything the hub derives from its secret for a display, now derived from the token.
+    const page = createHmac('sha256', own).update('stellwerk display session').digest('hex');
+    for (const key of [own, displayKey(own), page]) {
+      const login = await call(port, { method: 'POST', path: '/login', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'null' }, body: `key=${key}` }).reply;
+      assert.equal(login.status, 403);
+      assert.doesNotMatch(login.body, /stellwerk-session" content="[0-9a-f]{64}"/);
+      const status = await new Promise((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, ['stellwerk.v1', `stellwerk.session.${key}`], { origin: `http://127.0.0.1:${port}` });
+        ws.on('open', () => resolve('open'));
+        ws.on('unexpected-response', (_req, res) => resolve(res.statusCode));
+        ws.on('error', () => {});
+      });
+      assert.equal(status, 403);
+    }
+  });
+
+  test('hooks set up before 0.17.0 still count: they carry the secret of the token file itself', async () => {
+    const { port, hub } = await startTestHub();
+    assert.equal((await call(port, { headers: { ...AUTH, Authorization: `Bearer ${TOKEN}` }, body: STOP }).reply).status, 200);
+    assert.equal(hub.board.sessions.size, 1);
+  });
+
+  test('an empty "Bearer " (hooks from before 0.17.0 without STELLWERK_TOKEN) counts as no token', async () => {
     const lines: string[] = [];
     const { port } = await startTestHub({ log: (line) => lines.push(line) });
     const reply = await call(port, { headers: { ...AUTH, Authorization: 'Bearer ' }, body: STOP }).reply;
@@ -1141,7 +1172,7 @@ describe('the last words of a turn', () => {
     const last_assistant_message = 'I looked.\n\nThe **violet** door is open.';
     await hook(port, { hook_event_name: 'Stop', last_assistant_message }).reply;
     const codex = { hook_event_name: 'Stop', session_id: 'codex-1', cwd: 'C:\\Projects\\web', transcript_path: 'C:\\t.jsonl', last_assistant_message };
-    await call(port, { method: 'POST', path: CODEX_HOOK_PATH, headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: codex }).reply;
+    await call(port, { method: 'POST', path: CODEX_HOOK_PATH, headers: { authorization: `Bearer ${hookToken(TOKEN)}`, 'content-type': 'application/json' }, body: codex }).reply;
     const screen = await display(port);
     const state = await screen.state((s) => s.sessions.length === 2);
     assert.deepEqual(state.sessions.map((s) => s.lastWords), ['The violet door is open.', 'The violet door is open.']);

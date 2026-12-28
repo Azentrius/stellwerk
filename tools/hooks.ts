@@ -5,6 +5,7 @@
 
 import http from 'node:http';
 import { HOOK_PATH } from '../src/config.ts';
+import { hookToken } from '../src/hub/hub.ts';
 import { pause } from './edge.ts';
 
 /**
@@ -20,7 +21,7 @@ export function hook(port: number, token: string, session: string, body: Record<
       method: 'POST',
       path: pathname,
       agent: false,
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), ...headers },
+      headers: { Authorization: `Bearer ${hookToken(token)}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), ...headers },
     });
     req.on('response', (res) => {
       let text = '';

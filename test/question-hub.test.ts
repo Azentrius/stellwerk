@@ -11,7 +11,7 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { CODEX_HOOK_PATH, HOOK_PATH, QUESTION_HOOK_PATH } from '../src/config.ts';
-import { displayKey, MAX_OPEN_PERMISSIONS, MAX_OPEN_QUESTIONS, MAX_OPEN_QUESTIONS_PER_SESSION, startHub, type Hub, type HubOptions } from '../src/hub/hub.ts';
+import { displayKey, hookToken, MAX_OPEN_PERMISSIONS, MAX_OPEN_QUESTIONS, MAX_OPEN_QUESTIONS_PER_SESSION, startHub, type Hub, type HubOptions } from '../src/hub/hub.ts';
 import type { ServerMessage, StateMessage } from '../src/shared/protocol.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -58,7 +58,7 @@ function post(port: number, pathname: string, body: Record<string, unknown>, hea
         port,
         method: 'POST',
         path: pathname,
-        headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json', 'X-Stellwerk-App-Session': APP, ...headers },
+        headers: { Authorization: `Bearer ${hookToken(TOKEN)}`, 'Content-Type': 'application/json', 'X-Stellwerk-App-Session': APP, ...headers },
       },
       (res) => {
         let text = '';

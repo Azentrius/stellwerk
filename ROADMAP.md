@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 2026-12-28. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
+As of 2026-12-29. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
 until they are decided.
 
 **Guardrails for every stage** (they keep applying):
@@ -267,6 +267,14 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.17.0 – The hooks' own token ✅
+
+Done in 0.17.0 (see [CHANGELOG](CHANGELOG.md)): the first part of stage 7. The hooks need no environment variable any
+more, which macOS and Linux do not have for apps, and what they carry can only report. Tried with Claude Code: a token
+written into a hook's header arrives, on its own and without a program that would have to start for every event.
+
+---
+
 ## 0.16.0 – Errors that say so ✅
 
 Done in 0.16.0 (see [CHANGELOG](CHANGELOG.md)): stage 11 without its stop. A turn that ended at an error went on
@@ -393,7 +401,8 @@ the real setup: a MacBook and a mini PC with Linux. The hub, the display and the
 Codex stay the same; what differs is how Stellwerk is set up around them. In three steps, each a release
 of its own:
 
-1. **A portable core.** Settings and files in each system's usual place
+1. **A portable core.** The hooks carry a token of their own instead of taking it from an environment variable:
+   done in 0.17.0, on Windows first. Settings and files in each system's usual place
    (`~/Library/Application Support/stellwerk` on macOS, `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` on
    Linux). Files only the user may read get mode 600 in a folder with mode 700, set by Node itself, so the
    hub needs no `icacls` there. Links open with `open` (macOS) and `xdg-open` (Linux), the link as the

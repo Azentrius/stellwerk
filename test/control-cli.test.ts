@@ -13,6 +13,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { DISPLAY_TASK, HUB_TASK } from '../src/setup/autostart.ts';
+import { hookToken } from '../src/hub/hub.ts';
 import { HARDWARE_TASK } from '../src/setup/hardware.ts';
 import { stellwerkHooks } from '../src/setup/claude-settings.ts';
 import { stellwerkCodexHooks } from '../src/setup/codex-settings.ts';
@@ -23,7 +24,7 @@ const FAKE = pathToFileURL(path.join(import.meta.dirname, 'support', 'fake-windo
 
 /** Runs `stellwerk <command>` against the made-up Windows; what it printed, its status and the task actions. */
 async function control(
-  command: 'start' | 'stop' | 'restart' | 'status' | 'setup' | 'teardown' | 'codex',
+  command: 'start' | 'stop' | 'restart' | 'status' | 'setup' | 'teardown' | 'codex' | 'hooks',
   windows: {
     tasks: string[] | Record<string, string>;
     hub?: FakeWindows['hub'];
@@ -60,6 +61,7 @@ async function control(
     }
     const result = await new Promise<{ status: number | null; output: string }>((resolve, reject) => {
       const child = spawn(process.execPath, ['--import', FAKE, CLI, command, ...extra], {
+        cwd: dir,
         env: {
           ...process.env,
           APPDATA: roaming,
@@ -150,10 +152,13 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
 
   const release = (version: string) => `<Task><Exec><Arguments>C:\\Users\\dev\\AppData\\Local\\stellwerk\\releases\\stellwerk-${version}\\dist\\cli.js serve</Arguments></Exec></Task>`;
   const hubLog = (version: string) => `--- 2026-10-26T00:00:00.000Z  Stellwerk ${version}, process 4711\nStellwerk ${version} on http://127.0.0.1:4780\n`;
-  const claudeHooks = (header: boolean, absent: string[] = [], questions = true) => {
-    const headers = { Authorization: 'Bearer $STELLWERK_TOKEN', ...(header ? { 'X-Stellwerk-App-Session': '$CLAUDE_CODE_HOST_SESSION_ID' } : {}) };
+  /** The secret in the token file, and what the hooks carry: before 0.17.0 the name of a variable, since then a token of their own. */
+  const SECRET = 'a'.repeat(64);
+  const VARIABLE = '$STELLWERK_TOKEN';
+  const claudeHooks = (header: boolean, absent: string[] = [], questions = true, token = hookToken(SECRET)) => {
+    const headers = { Authorization: `Bearer ${token}`, ...(header ? { 'X-Stellwerk-App-Session': '$CLAUDE_CODE_HOST_SESSION_ID' } : {}) };
     const group = { hooks: [{ type: 'http', url: 'http://127.0.0.1:4780/hooks/claude-code', headers }] };
-    const events = Object.keys(stellwerkHooks(4780)).filter((event) => !absent.includes(event));
+    const events = Object.keys(stellwerkHooks(4780, token)).filter((event) => !absent.includes(event));
     const own = { matcher: 'AskUserQuestion', hooks: [{ type: 'http', url: 'http://127.0.0.1:4780/hooks/claude-code/question', headers }] };
     return JSON.stringify({ hooks: Object.fromEntries(events.map((event) => [event, event === 'PermissionRequest' && questions ? [group, own] : [group]])) });
   };
@@ -168,8 +173,8 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
   /** `codex`: the version whose forwarder lies at its place, or whose own folder the hooks still name. */
   const everything = (versions: { log: string; task: string; codex: string; codexInFolder?: boolean }, header = true) => ({
     tasks: { [HUB_TASK]: release(versions.task), [DISPLAY_TASK]: '<Task/>' },
-    userEnv: { STELLWERK_TOKEN: 'a'.repeat(64) },
     files: {
+      'local/stellwerk/token': `${SECRET}\n`,
       'local/stellwerk/hub.log': hubLog(versions.log),
       'home/.claude/settings.json': claudeHooks(header),
       'codex/hooks.json': codexHooks(versions.codexInFolder ? versions.codex : null),
@@ -185,11 +190,11 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.match(outcome.output, /ok {2}Task "Stellwerk hub": running, starts releases\\stellwerk-9\.9\.9/);
     assert.match(outcome.output, /ok {2}Display: open/);
     assert.match(outcome.output, /ok {2}Claude Code: 16 hooks, with the app's session id/);
-    assert.match(outcome.output, /ok {2}Claude Code: STELLWERK_TOKEN is set/);
+    assert.match(outcome.output, /ok {2}Claude Code: the hooks carry their own token, which can only report/);
     assert.match(outcome.output, /ok {2}Codex: 9 hooks run .*[\\/]stellwerk[\\/]codex[\\/]hook\.mjs\. Whether they are allowed only Codex tells \(\/hooks\)/);
     assert.match(outcome.output, /All is well\./);
     assert.deepEqual(outcome.actions, [], 'it changes nothing');
-    assert.doesNotMatch(outcome.output, /a{64}/, 'never the token');
+    assert.doesNotMatch(outcome.output, new RegExp(`${SECRET}|${hookToken(SECRET)}`), 'never the token');
   });
 
   test('status: an old hub, old Codex hooks and hooks without the app id each say what to do, and it ends with 1', async () => {
@@ -212,13 +217,82 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     const missing = await control('status', { ...setup, files });
     assert.equal(missing.status, 1, missing.output);
     assert.match(missing.output, /!! {2}Codex: the hooks run .*hook\.mjs, which is not there\. Run stellwerk codex install from 9\.9\.9/);
-    // Back on an older version, whose own command would add its hooks to these: this one's forwarder is right.
-    const back = everything({ log: '0.13.0', task: '0.13.0', codex: '0.13.0' });
-    const older = await control('status', { ...back, files: { ...back.files, [FORWARDER]: built() } });
+    // The hub is on the version before, this command newer (npm link): this one's forwarder is right as well.
+    const back = everything({ log: '0.17.0', task: '0.17.0', codex: '0.17.0' });
+    const { [`local/stellwerk/releases/stellwerk-0.17.0/dist/codex/hook.js`]: __, ...without } = back.files as Record<string, string | ((dir: string) => string)>;
+    const older = await control('status', { ...back, files: { ...without, [FORWARDER]: built() } });
     assert.equal(older.status, 0, older.output);
     assert.match(older.output, /ok {2}Codex: 9 hooks run/);
-    const behind = await control('status', back);
+    const behind = await control('status', { ...back, files: without });
     assert.match(behind.output, /!! {2}Codex: .*hook\.mjs is not the forwarder of \d+\.\d+\.\d+\. Run stellwerk codex install\n/);
+  });
+
+  test("status: a hub from before 0.17.0 does not know the hooks' own token, so the hub comes first", async () => {
+    const setup = everything({ log: '0.16.0', task: '0.16.0', codex: '0.16.0' });
+    const files = { ...setup.files, 'home/.claude/settings.json': claudeHooks(true, [], true, VARIABLE) };
+    const outcome = await control('status', { ...setup, files, userEnv: { STELLWERK_TOKEN: SECRET } });
+    assert.equal(outcome.status, 1, outcome.output);
+    assert.match(outcome.output, /!! {2}Claude Code: the hub is 0\.16\.0, older than this command \(\d+\.\d+\.\d+\)\. Run stellwerk update first, then stellwerk hooks install/);
+    assert.match(outcome.output, /ok {2}Codex: 9 hooks run/, 'its own forwarder is the right one for it');
+    assert.match(outcome.output, /1 thing needs doing/);
+    const ahead = await control('status', { ...setup, files: { ...files, [FORWARDER]: built() } });
+    assert.match(ahead.output, /!! {2}Codex: .*hook\.mjs is not the forwarder of 0\.16\.0\. Run stellwerk codex install from 0\.16\.0/);
+  });
+
+  test('status: hooks that take the token from the environment, carry another one, or a variable left over say what to do', async () => {
+    const setup = everything({ log: '9.9.9', task: '9.9.9', codex: '9.9.9' });
+    const withHooks = (token?: string) => ({ ...setup.files, 'home/.claude/settings.json': claudeHooks(true, [], true, token) });
+    const old = await control('status', { ...setup, files: withHooks(VARIABLE), userEnv: { STELLWERK_TOKEN: SECRET } });
+    assert.equal(old.status, 1, old.output);
+    assert.match(old.output, /!! {2}Claude Code: the hooks take the token from STELLWERK_TOKEN, which every program gets\. Run stellwerk hooks install/);
+    assert.match(old.output, /1 thing needs doing/);
+    const other = await control('status', { ...setup, files: withHooks(hookToken('b'.repeat(64))) });
+    assert.match(other.output, /!! {2}Claude Code: the hooks carry another token than the hub's\. Run stellwerk hooks install/);
+    const left = await control('status', { ...setup, userEnv: { STELLWERK_TOKEN: SECRET } });
+    assert.match(left.output, /ok {2}Claude Code: the hooks carry their own token/);
+    assert.match(left.output, /!! {2}Claude Code: STELLWERK_TOKEN is still set and no longer needed\. Run stellwerk hooks install/);
+    const { 'local/stellwerk/token': _, ...files } = setup.files as Record<string, string | ((dir: string) => string)>;
+    const none = await control('status', { ...setup, files });
+    assert.match(none.output, /!! {2}Claude Code: there is no token yet\. Start the hub once/);
+    for (const outcome of [old, other, left, none]) assert.doesNotMatch(outcome.output, /[0-9a-f]{64}/, 'never a token');
+  });
+
+  // ---------- stellwerk hooks ----------
+
+  /** No hub runs, and the hooks name its usual port. */
+  const hub = { running: false, port: 4780 };
+
+  test('hooks install puts the own token into the hooks and removes the variable every program had; again, nothing changes', async () => {
+    const files = { 'local/stellwerk/token': `${SECRET}\n`, 'home/.claude/settings.json': claudeHooks(true, ['StopFailure'], true, VARIABLE) };
+    const read = ['home/.claude/settings.json', 'local/stellwerk/token'];
+    const outcome = await control('hooks', { tasks: [], hub, files, read, userEnv: { STELLWERK_TOKEN: SECRET } }, 'install', '--yes');
+    assert.equal(outcome.status, 0, outcome.output);
+    const written = outcome.files['home/.claude/settings.json']!;
+    assert.deepEqual(JSON.parse(written).hooks, stellwerkHooks(4780, hookToken(SECRET)));
+    assert.doesNotMatch(written, new RegExp(`${SECRET}|STELLWERK_TOKEN`), 'neither the secret nor the variable');
+    assert.equal(outcome.files['local/stellwerk/token'], `${SECRET}\n`, 'the secret stays, so the display stays signed in');
+    assert.match(outcome.output, /Remove the user environment variable STELLWERK_TOKEN: the hooks carry a token of their own/);
+    assert.ok(outcome.calls.some((c) => c.args.includes('unset STELLWERK_TOKEN')));
+    assert.match(outcome.output, /"Authorization": "Bearer \(hidden\)"/);
+    assert.doesNotMatch(outcome.output, /[0-9a-f]{64}/, 'no token on the screen');
+
+    const again = await control('hooks', { tasks: [], hub, files: { ...files, 'home/.claude/settings.json': written } }, 'install', '--yes');
+    assert.match(again.output, /^Nothing to change\.$/m);
+    // Only the variable is left: it goes, and the file is not touched.
+    const left = await control('hooks', { tasks: [], hub, files: { ...files, 'home/.claude/settings.json': written }, read, userEnv: { STELLWERK_TOKEN: SECRET } }, 'install', '--yes');
+    assert.ok(left.calls.some((c) => c.args.includes('unset STELLWERK_TOKEN')));
+    assert.equal(left.files['home/.claude/settings.json'], written);
+    assert.doesNotMatch(left.output, /Backup/);
+  });
+
+  test("hooks install into another file keeps the variable while the user's own settings still need it", async () => {
+    const files = { 'local/stellwerk/token': `${SECRET}\n`, 'home/.claude/settings.json': claudeHooks(true, [], true, VARIABLE), 'other/settings.json': '{}' };
+    const read = ['other/settings.json', 'home/.claude/settings.json'];
+    const outcome = await control('hooks', { tasks: [], hub, files, read, userEnv: { STELLWERK_TOKEN: SECRET } }, 'install', '--yes', '--settings', 'other/settings.json');
+    assert.equal(outcome.status, 0, outcome.output);
+    assert.deepEqual(JSON.parse(outcome.files['other/settings.json']!), { hooks: stellwerkHooks(4780, hookToken(SECRET)) });
+    assert.equal(outcome.files['home/.claude/settings.json'], files['home/.claude/settings.json']);
+    assert.ok(!outcome.calls.some((c) => c.args.includes('unset STELLWERK_TOKEN')), outcome.output);
   });
 
   // ---------- stellwerk codex ----------
@@ -328,7 +402,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.match(outcome.output, /no administrator rights\. In one that has, run:\n {2}stellwerk install[\s\S]*stellwerk hardware install/);
     assert.deepEqual(outcome.tasks.sort(), [DISPLAY_TASK, HUB_TASK], 'the two logon tasks, nothing as administrator');
     assert.ok(outcome.actions.includes(`/Run ${DISPLAY_TASK}`), 'started');
-    assert.match(outcome.output, /== 6\. How it stands[\s\S]*ok {2}Claude Code: \d+ hooks, with the app's session id[\s\S]*ok {2}Claude Code: STELLWERK_TOKEN is set/);
+    assert.match(outcome.output, /== 6\. How it stands[\s\S]*ok {2}Claude Code: \d+ hooks, with the app's session id[\s\S]*ok {2}Claude Code: the hooks carry their own token/);
     assert.match(outcome.output, /ok {2}Codex: 9 hooks run .*hook\.mjs/);
   });
 
@@ -340,6 +414,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
       'teardown',
       {
         ...set,
+        userEnv: { STELLWERK_TOKEN: SECRET },
         tasks: { ...set.tasks, [HARDWARE_TASK]: '<Task/>' },
         hardwareMonitor: true,
         files: { ...set.files, 'local/stellwerk/github-token': 'github_pat_made_up' },

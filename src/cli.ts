@@ -36,7 +36,7 @@ import {
   writeForwarder,
 } from './setup/codex-settings.ts';
 import { checkRelease, isInside, previousReleases, releaseDir, releaseFiles, releaseVersion } from './setup/update.ts';
-import { displayKey, displayStartPage, startHub } from './hub/hub.ts';
+import { displayKey, displayStartPage, hookToken, startHub } from './hub/hub.ts';
 import {
   DISPLAY_TASK,
   HUB_TASK,
@@ -54,6 +54,7 @@ import {
   DEFAULT_SETTINGS_FILE,
   TOKEN_ENV,
   formatSettings,
+  hideToken,
   isStellwerkHandler,
   stellwerkHooks,
   lineDiff,
@@ -108,6 +109,7 @@ import {
   removeUptimeKumaKey,
   saveCalendarSource,
   saveGitHubToken,
+  readToken,
   saveUptimeKumaKey,
   writeDisplayStart,
 } from './token.ts';
@@ -148,10 +150,9 @@ Usage:
       Start or stop Stellwerk through its logon tasks: the hub (which runs LibreHardwareMonitor while it
       runs, when it is set up) and the display; restart does both, the hub again from its task.
   stellwerk hooks install [--yes] [--settings <file>]
-      Add Stellwerk's hooks to Claude Code's settings and give Claude Code the token
-      through the user environment variable ${TOKEN_ENV}.
+      Add Stellwerk's hooks to Claude Code's settings, with a token that can only report events.
   stellwerk hooks uninstall [--yes] [--settings <file>]
-      Remove exactly these hooks and the environment variable.
+      Remove exactly these hooks.
   stellwerk install
       Add a Windows Firewall rule that blocks the port for other machines (as administrator).
   stellwerk uninstall
@@ -393,30 +394,22 @@ async function hooks(action: 'install' | 'uninstall', file: string, yes: boolean
     throw new Error(`${file} does not hold a JSON object. Nothing changed.`);
   }
   const settings = current as Record<string, unknown>;
-  const after = formatSettings(action === 'install' ? withStellwerkHooks(settings, config.port) : withoutStellwerkHooks(settings));
+  const after = formatSettings(action === 'install' ? withStellwerkHooks(settings, config.port, hookToken(ensureToken(paths.tokenFile).token)) : withoutStellwerkHooks(settings));
   // Without a settings file there are no hooks to remove, and none is written.
   const settingsChange = (exists || action === 'install') && normalize(after) !== normalize(before);
 
-  const onWindows = process.platform === 'win32';
-  const token = action === 'install' ? ensureToken(paths.tokenFile).token : null;
-  const envNow = onWindows ? getUserEnv(TOKEN_ENV) : null;
-  const envChange = onWindows && envNow !== token;
+  // Before 0.17.0 the token came from a user environment variable, which every program got. It goes, unless this
+  // was about another file and the user's own settings still have hooks that need it.
+  const envChange = process.platform === 'win32' && getUserEnv(TOKEN_ENV) !== null && !(path.resolve(file) !== DEFAULT_SETTINGS_FILE && needsTokenEnv());
 
   if (!settingsChange && !envChange) return void console.log('Nothing to change.');
   if (settingsChange) {
     console.log(`${file}\n`);
-    console.log(colorDiff(lineDiff(before, after)));
+    console.log(colorDiff(lineDiff(before, after).map(hideToken)));
     console.log();
   }
   if (envChange) {
-    console.log(
-      action === 'install'
-        ? `Set the user environment variable ${TOKEN_ENV} (the hook token).`
-        : `Remove the user environment variable ${TOKEN_ENV}.`,
-    );
-  }
-  if (!onWindows && action === 'install') {
-    console.log(`Not on Windows: give the processes that run Claude Code the variable ${TOKEN_ENV} yourself.`);
+    console.log(`Remove the user environment variable ${TOKEN_ENV}${action === 'install' ? ': the hooks carry a token of their own' : ''}.`);
   }
   if (!(await confirm(yes))) return void console.log('Nothing changed.');
 
@@ -427,14 +420,20 @@ async function hooks(action: 'install' | 'uninstall', file: string, yes: boolean
       fs.copyFileSync(file, backup);
       console.log(`Backup: ${backup}`);
     }
-    fs.writeFileSync(file, after);
+    // The mode counts only for a new file, and not on Windows.
+    fs.writeFileSync(file, after, { mode: 0o600 });
     console.log(`Written: ${file}`);
   }
   if (envChange) {
-    setUserEnv(TOKEN_ENV, token);
-    console.log(action === 'install' ? `${TOKEN_ENV} set.` : `${TOKEN_ENV} removed.`);
+    setUserEnv(TOKEN_ENV, null);
+    console.log(`${TOKEN_ENV} removed.`);
   }
-  console.log('Restart the Claude desktop app (and terminals running Claude Code) so that the change applies.');
+  console.log('The Claude desktop app takes the change over in running sessions; a terminal running Claude Code may need a restart.');
+}
+
+/** Whether the user's own Claude Code settings still have hooks from before 0.17.0, which take the token from the variable. */
+function needsTokenEnv(): boolean {
+  return fs.existsSync(DEFAULT_SETTINGS_FILE) && fs.readFileSync(DEFAULT_SETTINGS_FILE, 'utf8').includes(`$${TOKEN_ENV}`);
 }
 
 function firewall(command: 'install' | 'uninstall'): void {
@@ -1072,14 +1071,18 @@ async function status(): Promise<void> {
     }
   };
   let target: string | null = null;
+  /** The version the hub runs, or would. */
+  let hubVersion: string | null = null;
 
   await part('Hub', async () => {
     const answers = await listening(config.port);
     const running = runningVersion(paths.hubLogFile);
+    hubVersion = answers ? running : null;
     note(answers, answers ? `Hub: answers on ${HOST}:${config.port}${running ? `, Stellwerk ${running}` : ''}` : `Hub: does not answer on ${HOST}:${config.port}. Start it: stellwerk start`);
     const state = taskState(HUB_TASK);
     if (state === 'missing') return note(false, `Task "${HUB_TASK}": missing. Set Stellwerk up: stellwerk autostart install`);
     target = releaseOf(taskDefinition(HUB_TASK));
+    hubVersion ??= target;
     note(true, `Task "${HUB_TASK}": ${state}, starts ${target ? `releases\\stellwerk-${target}` : 'a build outside the releases folder'}`);
     if (answers && running && target && running !== target) note(false, `The hub runs ${running}, its task starts ${target}: stellwerk restart`);
   });
@@ -1110,7 +1113,7 @@ async function status(): Promise<void> {
       .filter(isStellwerkHandler) as Array<{ headers?: Record<string, string> }>;
     if (handlers.length === 0) return note(false, 'Claude Code: no Stellwerk hooks. Run stellwerk hooks install');
     const events = (settings.hooks ?? {}) as Record<string, Array<{ hooks?: unknown[] }>>;
-    const absent = Object.keys(stellwerkHooks(0)).filter(
+    const absent = Object.keys(stellwerkHooks(0, '')).filter(
       (event) =>
         !(Array.isArray(events[event]) ? events[event] : []).some((group) =>
           // The hook for questions does not stand in for the one for permissions.
@@ -1122,8 +1125,18 @@ async function status(): Promise<void> {
     if (!asks) note(false, 'Claude Code: no hook for questions yet, so they can be answered only in the app. Run stellwerk hooks install');
     const withApp = handlers.every((h) => h.headers?.['X-Stellwerk-App-Session'] !== undefined);
     note(withApp, withApp ? `Claude Code: ${handlers.length} hooks, with the app's session id` : 'Claude Code: hooks without the app\'s session id. Run stellwerk hooks install');
-    const token = getUserEnv(TOKEN_ENV) !== null;
-    note(token, token ? `Claude Code: ${TOKEN_ENV} is set` : `Claude Code: ${TOKEN_ENV} is not set. Run stellwerk hooks install`);
+    // A hub from before 0.17.0 turns the hooks' own token away: the hub comes first, then the hooks.
+    if (beforeOwnToken(hubVersion)) {
+      return note(false, `Claude Code: the hub is ${hubVersion}, older than this command (${VERSION}). Run stellwerk update first, then stellwerk hooks install`);
+    }
+    const secret = readToken(paths.tokenFile);
+    if (secret === null) return note(false, 'Claude Code: there is no token yet. Start the hub once (stellwerk start), then run stellwerk hooks install');
+    const carried = handlers.map((h) => h.headers?.Authorization ?? '');
+    const own = carried.every((value) => value === `Bearer ${hookToken(secret)}`);
+    if (own) note(true, 'Claude Code: the hooks carry their own token, which can only report');
+    else if (carried.some((value) => value.includes(TOKEN_ENV))) note(false, `Claude Code: the hooks take the token from ${TOKEN_ENV}, which every program gets. Run stellwerk hooks install`);
+    else note(false, "Claude Code: the hooks carry another token than the hub's. Run stellwerk hooks install");
+    if (own && getUserEnv(TOKEN_ENV) !== null) note(false, `Claude Code: ${TOKEN_ENV} is still set and no longer needed. Run stellwerk hooks install`);
   });
 
   await part('Codex', () => {
@@ -1136,9 +1149,10 @@ async function status(): Promise<void> {
       return note(false, `Codex: the hooks run ${release ? `the forwarder of ${release}` : 'another forwarder'}, not ${script}. Run stellwerk codex install`);
     }
     // The newer of the hub's version and this one decides: npm link may still be on the version before. A hub
-    // of an older version takes the newer forwarder's events as well, so none is ever told to go back.
+    // of an older version takes the newer forwarder's events as well, unless it is from before 0.17.0: it does
+    // not know the hooks' own token and needs the forwarder of its time.
     const newer = target !== null && target.localeCompare(VERSION, 'en', { numeric: true }) >= 0;
-    const release = newer ? path.join(releaseDir(paths.releasesDir, target!), 'dist', 'codex', 'hook.js') : null;
+    const release = newer || beforeOwnToken(target) ? path.join(releaseDir(paths.releasesDir, target!), 'dist', 'codex', 'hook.js') : null;
     const fromRelease = release !== null && fs.existsSync(release);
     const state = forwarderState(script, fromRelease ? release : path.join(ROOT, 'dist', 'codex', 'hook.js'));
     const from = fromRelease && target !== VERSION ? ` from ${target}` : '';
@@ -1156,6 +1170,11 @@ async function status(): Promise<void> {
   const due = lines.filter((l) => !l.ok).length;
   console.log(due === 0 ? '\nAll is well.' : `\n${due} ${due === 1 ? 'thing needs' : 'things need'} doing (marked !!).`);
   if (due > 0) process.exitCode = 1;
+}
+
+/** Whether a hub of this version takes only the secret of the token file from the hooks, not their own token. */
+function beforeOwnToken(version: string | null): boolean {
+  return version !== null && version.localeCompare('0.17.0', 'en', { numeric: true }) < 0;
 }
 
 /** The version of the hub that started last, from its log ("--- <time>  Stellwerk X.Y.Z, process N"). */
