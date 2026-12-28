@@ -53,7 +53,7 @@ export interface SessionView {
   waitingSince: number | null;
   /** While waiting for an answer: the question asked, from AskUserQuestion or the app's end-of-turn box. */
   question: string | null;
-  /** How full the context is, from the transcript's token counts; null until known. */
+  /** How full the context is, from the transcript's token counts; null until known, also after a compaction. */
   context: ContextUsage | null;
   /** The model it runs with, as its events or its transcript name it; null until known. */
   model: string | null;
@@ -67,6 +67,10 @@ export interface SessionView {
   stopped: StoppedBy | null;
   /** The tool the agent's own check turned down last (Claude Code's auto mode), and when. */
   denied: { name: string; at: number } | null;
+  /** Since when its context is being compacted; null when it is not. */
+  compacting: number | null;
+  /** When it was compacted last, and whether by hand; null when not since the hub runs. */
+  compacted: { at: number; manual: boolean } | null;
   /** Subagents started and not yet stopped. */
   subagents: number;
   /** The tool that ran last in the session (any agent of it), and when; null until one ran. */
@@ -75,6 +79,8 @@ export interface SessionView {
   terminal: boolean;
   /** A tap can open it in its app: a session of the Claude desktop app or a chat of the Codex app. */
   openable: boolean;
+  /** When the hub first saw it, which tells two of the same name apart; null when not known. */
+  startedAt: number | null;
   lastActivity: number;
   endedAt: number | null;
 }

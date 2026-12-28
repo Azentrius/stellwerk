@@ -26,6 +26,8 @@ export const ENDED_VISIBLE_MS = 10 * 60_000;
 export const SETTLED_VISIBLE_MS = 6_000;
 /** Sessions without any event for this long are forgotten; their next event brings them back. */
 export const IDLE_FORGET_MS = 12 * 60 * 60_000;
+/** A compaction takes a minute or two; after this one whose end nobody reported is taken to be over. */
+export const COMPACTING_MAX_MS = 5 * 60_000;
 export const MAX_SESSIONS = 100;
 /** Per session, so many requests allowed on the display are remembered until their tool reports. */
 const MAX_ALLOWED_KEPT = 50;
@@ -57,6 +59,8 @@ export interface SavedSession {
   window?: ContextWindow | null;
   /** The Claude desktop app's own id of the session (`local_…`), when its hooks sent it. */
   appSession?: string | null;
+  /** When the hub first saw it. */
+  startedAt?: number | null;
   lastActivity: number;
 }
 
@@ -170,6 +174,10 @@ interface Session {
   stopped: StoppedBy | null;
   /** The tool the agent's own check turned down last. */
   denied: { name: string; at: number } | null;
+  /** Since when its context is being compacted: until PostCompact or anything else the main agent reports. */
+  compacting: number | null;
+  /** The last compaction that came to its end. */
+  compacted: { at: number; manual: boolean } | null;
   /** Subagents seen starting (by agent_id) and not yet stopped. */
   subagents: Set<string>;
   /** The tool that ran last (PostToolUse or its failure, of any agent of the session). */
@@ -178,6 +186,8 @@ interface Session {
   terminal: boolean;
   /** The Claude desktop app's own id of the session (`local_…`), from a header of its hooks; null: none sent. */
   appSession: string | null;
+  /** When the hub first saw it; null for one remembered without it. */
+  startedAt: number | null;
   lastActivity: number;
   endedAt: number | null;
 }
@@ -213,6 +223,15 @@ function setStatus(session: Session, base: Exclude<BaseStatus, 'waiting'>, now: 
   session.waitingFor = null;
   session.waitingSince = null;
   session.question = null;
+}
+
+/**
+ * A session compacted by hand is between two turns, so nothing is at work. And whoever does it is at the
+ * session, so its last turn is not newly done any more.
+ */
+function betweenTurns(session: Session, now: number): void {
+  if (session.base === 'working') setStatus(session, 'done', now);
+  session.finishedAt = null;
 }
 
 /** The session waits for the user. */
@@ -385,6 +404,20 @@ export class Board {
         if (reason) waitFor(session, reason, now);
         return [];
       }
+
+      case 'PreCompact':
+        if (agentId !== null) return [];
+        if (event.trigger === 'manual') betweenTurns(session, now);
+        session.compacting = now;
+        return [];
+
+      case 'PostCompact':
+        if (agentId !== null) return [];
+        if (event.trigger === 'manual') betweenTurns(session, now);
+        session.compacted = { at: now, manual: event.trigger === 'manual' };
+        // What was in use is not any more; the next answer says what is.
+        session.context = null;
+        return [];
 
       case 'SubagentStart':
         // Counted only: the main agent's status stays as it is (a question it asked stays open).
@@ -597,6 +630,14 @@ export class Board {
     return true;
   }
 
+  /** Compacted since its last answer: how full the context is, only the next one tells. True when that is new. */
+  forgetContext(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session?.context) return false;
+    session.context = null;
+    return true;
+  }
+
   /** The window the desktop app counts with for this session; true when it changed. */
   setAppWindow(sessionId: string, size: number): boolean {
     const session = this.sessions.get(sessionId);
@@ -627,7 +668,11 @@ export class Board {
     }
     if (event.cwd) session.cwd = event.cwd;
     if (event.session_title) session.title = event.session_title;
-    if ((event.agent_id ?? null) === null) noteRun(session, event);
+    if ((event.agent_id ?? null) === null) {
+      noteRun(session, event);
+      // Whatever the main agent reports, a compaction before it is over, also one that was called off.
+      session.compacting = null;
+    }
     session.lastActivity = now;
     if (session.base === 'ended' && event.hook_event_name !== 'SessionEnd') {
       // Resumed after its end.
@@ -657,6 +702,7 @@ export class Board {
       session.context = s.context;
       session.window = s.window ?? null;
       session.appSession = s.appSession != null && APP_SESSION.test(s.appSession) ? s.appSession : null;
+      session.startedAt = s.startedAt ?? null;
       this.sessions.set(session.id, session);
       restored++;
     }
@@ -676,6 +722,7 @@ export class Board {
         context: s.context,
         window: s.window,
         appSession: s.appSession,
+        startedAt: s.startedAt,
         lastActivity: s.lastActivity,
       }));
   }
@@ -734,6 +781,10 @@ export class Board {
       }
     }
     for (const [id, s] of this.sessions) {
+      if (s.compacting !== null && now - s.compacting >= COMPACTING_MAX_MS) {
+        s.compacting = null;
+        changed = true;
+      }
       const ended = s.endedAt !== null && now - s.endedAt >= ENDED_VISIBLE_MS;
       const idle = now - s.lastActivity >= IDLE_FORGET_MS;
       if ((ended || idle) && !this.hasAnyPermission(id)) {
@@ -769,10 +820,13 @@ export class Board {
           background: s.background,
           stopped: s.stopped,
           denied: s.denied,
+          compacting: s.compacting,
+          compacted: s.compacted,
           subagents: s.subagents.size,
           lastTool: s.lastTool,
           terminal: s.terminal,
           openable: sessionLink(s) !== null,
+          startedAt: s.startedAt,
           lastActivity: s.lastActivity,
           endedAt: s.endedAt,
         };
@@ -957,10 +1011,13 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     background: 0,
     stopped: null,
     denied: null,
+    compacting: null,
+    compacted: null,
     subagents: new Set(),
     lastTool: null,
     terminal: false,
     appSession: null,
+    startedAt: now,
     lastActivity: now,
     endedAt: null,
   };

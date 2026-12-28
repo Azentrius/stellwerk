@@ -281,6 +281,8 @@ button { font: inherit; }
 .entry__line { display: flex; align-items: baseline; gap: var(--sp-md); min-width: 0; }
 .entry__name, .entry__details { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry__name { font-weight: 600; }
+/* Behind the name of a session that shares it: grey, and never cut. */
+.entry__extra, .card__extra { flex: none; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
 .entry__time { flex: none; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
 .entry__details { color: var(--text-subtle); }
 .entry .az-label { flex: none; align-items: baseline; }
@@ -315,7 +317,9 @@ button { font: inherit; }
 .entry--meter { display: grid; grid-template-columns: 2.8rem minmax(0, 1fr); column-gap: var(--sp-md); align-items: center; }
 .entry--meter > .meter { grid-row: 1 / span 2; }
 .entry--meter > .entry__line { grid-column: 2; }
-/* Its state at the right of the name: plain and grey, or a label when it is for somebody. */
+/* The name has the first line for itself, so it is cut as late as can be. */
+.agent .entry__name { flex: 0 1 auto; }
+/* Its state at the right of the second line: plain and grey, or a label when it is for somebody. */
 .agent__state { flex: none; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
 .agent .az-label { line-height: 1.35; font-variant-numeric: tabular-nums; }
 /* What it asks or said last, on up to two lines; all of it once it is open. */

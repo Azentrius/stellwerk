@@ -342,6 +342,9 @@ export async function startHub(options: HubOptions): Promise<Hub> {
           const configured = usage.model !== undefined && Object.hasOwn(options.context?.windows ?? {}, usage.model);
           if (board.setContext(sessionId, usage, configured)) scheduleBroadcast();
         },
+        onCompacted: (sessionId) => {
+          if (board.forgetContext(sessionId)) scheduleBroadcast();
+        },
         onPlan: (plan) => {
           if (plans.offer(plan)) scheduleBroadcast();
         },
@@ -478,7 +481,8 @@ export async function startHub(options: HubOptions): Promise<Hub> {
       if (plan && plans.offer(plan)) scheduleBroadcast();
     }
     // How full the session's context is: read from its transcript a little later, outside this request.
-    context?.note(event.session_id, event.transcript_path, provider);
+    // Not at the end of a compaction: the transcript does not have it yet, and would give the old value again.
+    if (isOther(event) || event.hook_event_name !== 'PostCompact') context?.note(event.session_id, event.transcript_path, provider);
     // The project the Codex app files the chat under, also outside this request.
     if (provider === 'codex' && codexProjects) {
       const { session_id: sessionId, cwd } = event;
@@ -497,7 +501,8 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     }
     noteUnshown(event);
 
-    // An Elicitation gets the same empty answer as a status event: the app shows its own dialog.
+    // An Elicitation gets the same empty answer as a status event: the app shows its own dialog. So does
+    // PreCompact, whose answer could stop the compaction or add to what it is told.
     for (const { permission, outcome } of board.apply(event, now(), provider)) closeOut(permission, outcome);
     const window = provider === 'claude' ? claudeWindowOfHook(body) : null;
     if (window !== null) board.setAppWindow(event.session_id, window);

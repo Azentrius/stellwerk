@@ -8,10 +8,12 @@ requests right there. Like a dispatcher who sees every train on the track diagra
 
 ## What it does
 
-- **Every session at a glance.** In the left column, each session in two lines: its name and its state with
-  since when (approval, waiting for you, newly done, working, done), below it the project, whose agent it is
-  ("Claude", "Codex"), its model and effort. The most urgent first, in each group the longest first. Only
-  what needs you is in colour; what runs normally is grey. Sessions that ended, and those done or unknown
+- **Every session at a glance.** In the left column, each session in two lines: its name, which has the first
+  line for itself; below it the project, the model and effort (and whose agent it is, where the model does not
+  say it), and at the right its state with since when (approval, waiting for you, newly done, working, done).
+  The most urgent first, in each group the longest first. Only what needs you is in colour; what runs normally
+  is grey. Sessions of the same name have behind it what tells them apart, also on their cards: the folder,
+  or since when the hub knows them ("since 14:05"). Sessions that ended, and those done or unknown
   without an event for 30 minutes, wait behind one line at the foot ("8 ended or at rest"), which a tap opens.
   After a restart of the hub the sessions of the last 12 hours are there again, grey and "unknown", until each
   sends its next event; their open requests are not, as those went back to the app when the hub stopped.
@@ -19,7 +21,10 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   used, 0 to 100 %, over a thin line; from 80 % it needs attention, from 90 % it is red (the app
   compacts the context at about 97 %). The hub takes the token counts of
   the last answer from the session's transcript, and the window's size from what the agent names
-  (see `contextWindows` under [Configuration](#configuration)).
+  (see `contextWindows` under [Configuration](#configuration)). While Claude Code compacts a session, it says
+  "Compacting" with how long; after that its percentage stays empty until the next answer, since the old one is
+  no longer true. The details say when it was compacted last, by hand or by itself. This needs the hooks of
+  0.15.0 (`stellwerk hooks install`); Codex' compactions are not shown.
 - **Newly done, with its last words.** A session whose turn came to its end is marked "Newly done" until you
   tap it, open it from here or give it its next prompt, also after the display was loaded again. It shows
   the last one or two sentences the agent said, and one that waits for you its question or else its last
@@ -36,7 +41,8 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   tap for a moment, so a tap meant for something else allows nothing.
 - **The app works as before.** The Claude desktop app shows its own card at the same time, and whichever
   decides first counts. If nobody decides on the display within the hold time (60 s), the request goes
-  back to the app. If the hub is not running, Claude Code simply asks in the app, without error messages.
+  back to the app. If the hub is not running, Claude Code simply asks in the app, without error messages
+  (only the output of `/compact` names it, see [the hooks](#the-hooks)).
 - **Claude's questions on the display.** When Claude asks you something with answers to choose from, the
   questions become a card of their own, marked "Question": tap an answer to each, or several where Claude
   allows it, then **Send**. Nothing is picked beforehand, and the card says what an answer means in the
@@ -114,10 +120,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.14.0.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.14.0.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.14.0.zip -DestinationPath .
-cd stellwerk-0.14.0
+(Get-FileHash stellwerk-0.15.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.15.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.15.0.zip -DestinationPath .
+cd stellwerk-0.15.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -171,7 +177,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.14.0.zip
+stellwerk update stellwerk-0.15.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -197,7 +203,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.14.0"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.15.0"
 npm link
 ```
 
@@ -573,12 +579,16 @@ for questions to `…/hooks/claude-code/question`) with the header `Authorizatio
 | `Stop` | done, what still runs in the background, and the agent's last words | 3 s |
 | `Interrupt` | stopped, and by whom; no `Stop` follows (Claude Code 2.1.335 or later) | 3 s |
 | `PermissionDenied` | which tool auto mode turned down by itself, for the session's details | 3 s |
+| `PreCompact`, `PostCompact` | the context is being compacted, and was; both answered at once and empty | 3 s |
 | `SubagentStart`, `SubagentStop` | counting subagents (pairs by `agent_id`) | 3 s |
 | `SessionEnd` | ended, hidden after 10 minutes | 1 s |
 
 Questions have a hook of their own, so that they can wait longer than a permission; without it they are
 answered in the app, as before 0.13.0. The short timeouts keep a hung hub from slowing Claude Code down. None of the hooks blocks Claude Code
-when the hub is not running. There is no `SessionStart` hook, because that event takes no HTTP hooks: a
+when the hub is not running. An answer to `PreCompact` could stop the compaction or tell it what to keep; the
+hub's is always empty. The output of `/compact` in the app names every hook that ran for it, so Stellwerk's two
+stand there as well: as completed, or as failed when the hub is not running. The session is compacted either
+way. There is no `SessionStart` hook, because that event takes no HTTP hooks: a
 session appears with its first event, which in the desktop app is the first prompt.
 `stellwerk hooks uninstall` removes exactly these entries and the environment variable. Before you go back to
 a version older than 0.13.0, run it with this one: older versions do not know the hook for questions.
@@ -633,7 +643,7 @@ Restart the hub after a change.
 | `%LOCALAPPDATA%\stellwerk\uptime-kuma-key` | The API key of Uptime Kuma, if set up; only your Windows user can read it |
 | `%LOCALAPPDATA%\stellwerk\calendars.json` | The calendars' names and links, with the user and app password of a Nextcloud list, if set up; only your Windows user can read it |
 | `%LOCALAPPDATA%\stellwerk\plans.json` | The latest usage of your plans' limits, for the display after a restart |
-| `%LOCALAPPDATA%\stellwerk\sessions.json` | The sessions on the display (id, folder, title, project, context, last activity), for the display after a restart |
+| `%LOCALAPPDATA%\stellwerk\sessions.json` | The sessions on the display (id, folder, title, project, context, first and last activity), for the display after a restart |
 | `%LOCALAPPDATA%\stellwerk\uptime-kuma.json` | Since when monitors of Uptime Kuma fail (ids and times only), for the display after a restart |
 | `%LOCALAPPDATA%\stellwerk\hardware.json` | The version of LibreHardwareMonitor `hardware install` set up, to say when a newer one is due |
 | `%LOCALAPPDATA%\stellwerk\codex\hook.mjs` | The forwarder Codex' hooks run, if set up; the same place in every version |
@@ -698,7 +708,8 @@ Restart the hub after a change.
   the session's context window.
 - Of how a session runs the hub keeps the model, the effort level and the permission mode; of what runs in
   the background only how many tasks, never their commands; of a call that auto mode turned down only the
-  tool's name. Of the agent's last answer in a turn it keeps the last one or two sentences, at most 300
+  tool's name; of a compaction when it was and whether by hand, never the summary, which `PostCompact`
+  carries and which holds the whole session. Of the agent's last answer in a turn it keeps the last one or two sentences, at most 300
   characters, without markup, and only in memory: they are in no file and no log, go with the session's next
   prompt, and are shown as text. After a restart it still knows the model and the context window of a
   session, not the rest.

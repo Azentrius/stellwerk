@@ -324,7 +324,7 @@ send('search', 'search-index', { hook_event_name: 'UserPromptSubmit', session_ti
 send('search', 'search-index', { hook_event_name: 'Interrupt', source: 'user', reason: 'stop', ...run('claude-opus-5-6', 'high', 'default') });
 send('mobile', 'mobile-app', { hook_event_name: 'UserPromptSubmit', session_title: 'Offline mode' });
 send('mobile', 'mobile-app', { hook_event_name: 'SessionEnd', reason: 'other' });
-send('pipeline', 'data-pipeline', { hook_event_name: 'UserPromptSubmit', session_title: 'Nightly import' });
+send('pipeline', 'data-pipeline', { hook_event_name: 'UserPromptSubmit', session_title: 'Nightly import: go on after a broken file' });
 send('pipeline', 'data-pipeline', { hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'Explore' });
 send('pipeline', 'data-pipeline', { hook_event_name: 'SubagentStart', agent_id: 'a2', agent_type: 'Plan' });
 send('firmware', 'car-firmware', { hook_event_name: 'UserPromptSubmit', model: 'gpt-6-astra', prompt: 'Update the CAN driver' }, true);
@@ -372,7 +372,7 @@ send('shop', 'shop-api', {
 });
 // A session that comes to its end 15 s from now and once a minute after that: newly done, with its last words.
 void (async () => {
-  const prices = { session_title: 'Price list import', ...run('claude-opus-5-6', 'high', 'auto') };
+  const prices = { session_title: 'Import the price list from the supplier portal', ...run('claude-opus-5-6', 'high', 'auto') };
   for (;;) {
     send('prices', 'shop-api', { hook_event_name: 'UserPromptSubmit', ...prices });
     await pause(15_000);
@@ -382,6 +382,15 @@ void (async () => {
       last_assistant_message: 'All 1,204 prices are **imported**. Three articles have no price in the list: shall I leave them out of the shop?',
     });
     await pause(45_000);
+  }
+})();
+// One whose context is compacted for 40 s out of every 90.
+void (async () => {
+  for (;;) {
+    send('pipeline', 'data-pipeline', { hook_event_name: 'PreCompact', trigger: 'auto' });
+    await pause(40_000);
+    send('pipeline', 'data-pipeline', { hook_event_name: 'PostCompact', trigger: 'auto' });
+    await pause(50_000);
   }
 })();
 // Two questions to answer on the display only with "--question": they take the column's height.

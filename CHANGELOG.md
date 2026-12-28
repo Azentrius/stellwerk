@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.15.0 – 2026-12-28
+
+Names in full, sessions of the same name told apart, and a context value that is true after a compaction.
+
+- **Names in full.** The name of a session has its line for itself; its state stands at the right of the second
+  line, which no longer says "Claude" where the model does. Rows are as high as before, and long names are
+  rarely cut now.
+- **The same name twice:** such sessions have behind it what tells them apart, in grey: the folder, or since when
+  the hub knows them ("since 14:05"). It stands on their cards and among the answers due in the app as well, so
+  you know whom you allow something.
+- **After a compaction** the percentage in front of a session is empty until the next answer. Before, the old and
+  often red value stayed, after `/compact` for minutes.
+- **"Compacting",** with how long, stands in place of "Working" or "Done" while Claude Code compacts a session's
+  context. The details say when it was compacted last, by hand or by itself.
+- **Two new hooks,** `PreCompact` and `PostCompact`: run `stellwerk hooks install` once after the update
+  (`stellwerk status` says so). The hub answers both at once and empty, so it neither stops a compaction nor adds
+  to it, and drops the summary they carry. The output of `/compact` in the app names both, as completed or, when
+  the hub is not running, as failed; the session is compacted either way.
+
 ## 0.14.0 – 2026-12-28
 
 A clearer display: three columns, two lines per session, colour only for what needs you, and the buttons of a

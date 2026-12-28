@@ -34,6 +34,9 @@ interface Card {
   questions: Questions | null;
   /** Below the questions: what an answer means for what the agent may do. */
   note: HTMLElement;
+  /** The session's name, and what tells it from another of the same name. */
+  name: HTMLElement;
+  extra: HTMLElement;
   /** Whose agent and the project, and the third button's word: both differ for Codex' command line. */
   project: HTMLElement;
   appLabel: Text;
@@ -65,6 +68,8 @@ export class QueueView {
   private readonly onTooSoon: () => void;
   private readonly cards = new Map<string, Card>();
   private connected = false;
+  /** What tells sessions of the same name apart, by their ids (tellApart). */
+  private extras: ReadonlyMap<string, string> = new Map();
   /** When the last press on a card began. */
   private pressedAt = 0;
 
@@ -87,8 +92,9 @@ export class QueueView {
   }
 
   /** Shows the requests; returns the ids of open requests that are new on the display. */
-  update(permissions: PermissionView[], connected: boolean): string[] {
+  update(permissions: PermissionView[], connected: boolean, extras: ReadonlyMap<string, string>): string[] {
     this.connected = connected;
+    this.extras = extras;
     const added: string[] = [];
     this.changing(() => this.place(permissions, added));
     return added;
@@ -222,11 +228,12 @@ export class QueueView {
     root.dataset.id = view.id;
 
     // As in the agents column: the session's name on top, the project below.
-    const { name } = naming(view.project, view.title, view.sessionId);
+    const name = el('span', 'card__name');
+    const extra = el('span', 'card__extra');
     const head = el('header', 'card__head');
     const line = el('p', 'card__line');
     const wait = el('span', 'card__wait');
-    line.append(el('span', 'card__name', name));
+    line.append(name, extra);
     if (view.questions) line.append(el('span', 'card__sep', '·'), label(questionState(t)));
     line.append(wait);
     head.append(line);
@@ -277,13 +284,17 @@ export class QueueView {
     foot.append(actions, outcome);
     root.append(foot);
     const appLabel = buttons.at(-1)!.lastChild as Text;
-    return { view, root, wait, bar, outcome, buttons, allow: buttons[0]!, questions, note, busy: false, project: projectLine, appLabel, box, more, read: false, unread: false, height: 0, atEnd: false, steadyAt: 0, place: Infinity };
+    return { view, root, wait, bar, outcome, buttons, allow: buttons[0]!, questions, note, busy: false, name, extra, project: projectLine, appLabel, box, more, read: false, unread: false, height: 0, atEnd: false, steadyAt: 0, place: Infinity };
   }
 
   private refresh(card: Card): void {
     const t = this.texts;
     // Known only after the first read of the session's transcript, so it can change while the card stands.
-    const { project } = naming(card.view.project, card.view.title, card.view.sessionId);
+    const { name, project } = naming(card.view.project, card.view.title, card.view.sessionId);
+    card.name.textContent = visible(name);
+    const extra = this.extras.get(card.view.sessionId) ?? '';
+    card.extra.textContent = visible(extra === project ? '' : extra);
+    card.extra.hidden = card.extra.textContent === '';
     card.project.textContent = visible([providerName(card.view.provider, card.view.terminal, t), project].filter(Boolean).join(' · '));
     card.appLabel.data = card.view.terminal ? t.inTerminal : t.inApp;
     // The mode can change while the question stands.

@@ -82,7 +82,7 @@ test('wrong types and non-objects are rejected', () => {
 });
 
 test('events Stellwerk does not know still count as a sign of life', () => {
-  const result = parseHookInput({ ...base, hook_event_name: 'PreCompact', trigger: 'auto' });
+  const result = parseHookInput({ ...base, hook_event_name: 'WorktreeCreate', name: 'x' });
   assert.equal(result.ok, true);
   assert.equal(result.ok && isOther(result.event), true);
 });

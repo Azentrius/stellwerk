@@ -44,21 +44,20 @@ what the closest alternatives had and Stellwerk had not.
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 12, the rest – Compaction, names that tell sessions apart | Uses events the hub gets the same way; touches no guardrail | small |
-| 2 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
-| 3 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
-| 4 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
-| 5 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
-| 6 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
-| 7 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
-| 8 | 17 – Shared memory | Read-only check, helps every user at once | small |
-| 9 | 18 – The agents as a track diagram | A page of its own, display only | medium |
-| 10 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
-| 11 | 15, 16 | Tool statistics, background sessions | medium |
-| 12 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
-| 13 | 22, the rest – Plans on the display | Needs to read the plan's file, a new access, and a decision; until then plans stay in the app | medium |
-| 14 | 20 – Jira: a proposal first | Needs the guardrail change | large |
-| 15 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
+| 1 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
+| 2 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
+| 3 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
+| 4 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
+| 5 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
+| 6 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
+| 7 | 17 – Shared memory | Read-only check, helps every user at once | small |
+| 8 | 18 – The agents as a track diagram | A page of its own, display only | medium |
+| 9 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
+| 10 | 15, 16 | Tool statistics, background sessions | medium |
+| 11 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
+| 12 | 22, the rest – Plans on the display | Needs to read the plan's file, a new access, and a decision; until then plans stay in the app | medium |
+| 13 | 20 – Jira: a proposal first | Needs the guardrail change | large |
+| 14 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
 
 Stages 4, 10, 11 (the stop), 20, 21 and 22 each widen what the hub may do. One threat model for all six,
 begun with stage 22 and brought up to date for each of them, costs less than six reviews and keeps their
@@ -266,6 +265,14 @@ there. Five fit, for the pages still to come.
 
 Done in 0.11.2 (see [CHANGELOG](CHANGELOG.md)): a newer version of the library behind the connection
 between hub and display, which fixes ways to exhaust the hub's memory or processor.
+
+---
+
+## 0.15.0 – Names in full, and compaction ✅
+
+Done in 0.15.0 (see [CHANGELOG](CHANGELOG.md)): the last two parts of stage 12. A look at three weeks of real
+sessions moved their weight: names were cut far more often than they were alike, and after a compaction the wrong
+context value was the nuisance, not the wait.
 
 ---
 
@@ -503,8 +510,8 @@ could not be reached that way anyway. Dictation into the window in front is the 
 
 Proposed on 2026-11-07, from the research of November 2026; part 2 and "not yet looked at" in part 5
 added on 2026-12-24. Today a row says *that* a session waits; these parts say what it runs with, how its
-turn ended and *why* it waits. All display only, in small releases. **Parts 1 and 2 are done in 0.12.0,
-parts 4 and 5 in 0.14.0;** 3 and 6 are open.
+turn ended and *why* it waits. All display only, in small releases. **All parts are done: 1 and 2 in 0.12.0,
+4 and 5 in 0.14.0, 3 and 6 in 0.15.0.**
 
 1. **Model, effort and permission mode as chips.** ✅ From Claude Code's tool, permission and turn-end hooks
    (since 2.1.345) and Codex' events. Since 0.14.0 they are plain words in a session's second line; only the
@@ -516,9 +523,11 @@ parts 4 and 5 in 0.14.0;** 3 and 6 are open.
    `Interrupt` hook, which comes over HTTP in the desktop app too. Before, a session stopped in the middle
    of an answer went on showing "Working". Open: a request allowed in the app may keep its card on the
    display while its command still runs.
-3. **Compaction.** "Compacting…" while it runs, how often a session was compacted, manual or automatic;
-   a folded line can show `compact_summary` as plain text. From `PreCompact` and `PostCompact` of both
-   agents (Codex since May 2026).
+3. **Compaction.** ✅ "Compacting" with how long while it runs, from Claude Code's `PreCompact` and
+   `PostCompact`, and an empty context value after it until the next answer. The details say when it was last,
+   by hand or by itself. Left out: the summary (`compact_summary`), which is long and holds the whole session;
+   how often, which the hub could not tell after a restart; and Codex, whose compactions are rare and whose new
+   hooks would have to be allowed by hand.
 4. **Why it waits, and its last words.** ✅ Instead of "waits for you": a question, idle after a turn, a
    dialog of an MCP server, a limit it waits out (the notification types `idle_prompt`,
    `agent_needs_input`, `elicitation_dialog`, `quota_auto_resume_*`). Below it the agent's last one or two
@@ -530,8 +539,10 @@ parts 4 and 5 in 0.14.0;** 3 and 6 are open.
    wait first. A count on top ("3 · longest for 4 min"). A session that finished keeps a mark, "Newly done",
    until it is tapped or gets its next prompt. The pin for a session that is to stay on top was dropped: what
    needs you is on top by itself.
-6. **Names that tell sessions apart.** Several sessions in one project get their branch or the first
-   characters of their id after the name; the colour set with `/color`, if the hooks carry it.
+6. **Names that tell sessions apart.** ✅ The name has the first line for itself, so it is rarely cut. Sessions
+   of the same name get the folder behind it, or since when the hub knows them, also on their cards. The branch
+   is in no hook and mostly the same for such sessions; it comes with stage 14. The colour of `/color` is in no
+   hook either.
 
 **How the events come.** Claude Code's `SessionStart` takes no HTTP hooks, so the parts that need it get
 a small command forwarder for Claude Code, like Codex' (called as `node "<path>"`, no `.cmd` shims). New
