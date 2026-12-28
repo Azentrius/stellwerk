@@ -26,6 +26,7 @@ export function watched(state: StateMessage | null, connected: boolean): Watched
   const keys: string[] = [];
   // A new wait of a session is new, also of one that waited for something else before.
   for (const session of waitingForAnswer(state.sessions)) keys.push(`answer ${session.id} ${session.waitingSince}`);
+  for (const session of state.sessions) if (session.failed && session.finishedAt !== null) keys.push(`failed ${session.id} ${session.finishedAt}`);
   for (const monitor of state.uptimeKuma?.monitors?.failing ?? []) if (monitor.status === 'down') keys.push(`down ${monitor.name}`);
   for (const pull of state.pullRequests) {
     keys.push(`pull ${pull.repo}#${pull.number}`);

@@ -121,6 +121,33 @@ test('how a session runs and how its turn ended reach the display, over HTTP', a
   assert.doesNotMatch(JSON.stringify(hub.board.view()), /secret/);
 });
 
+test('a turn that ends at an error: an empty answer, its kind and message on the display, and the message in no file', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-failed-'));
+  const sessionsFile = path.join(dir, 'sessions.json');
+  const auditFile = path.join(dir, 'audit.jsonl');
+  const lines: string[] = [];
+  const { hub, port } = await startTestHub({ sessionsFile, auditFile, log: (line) => lines.push(line) });
+  const screen = await display(port);
+  await hook(port, { hook_event_name: 'UserPromptSubmit' }).reply;
+  const request = permissionRequest(port);
+  await openRequestId(screen);
+  // As the desktop app sends it (probed 2026-12-28), with the details the documentation names.
+  const failed = { hook_event_name: 'StopFailure', error: 'rate_limit', error_details: 'secret details', last_assistant_message: 'API Error: violet limit reached' };
+  const reply = await hook(port, failed).reply;
+  assert.deepEqual([reply.status, reply.body], [200, '']);
+  const held = await request.reply;
+  assert.deepEqual([held.status, held.body], [200, ''], 'a request still held goes back without a decision');
+  const state = await screen.state((s) => s.sessions[0]?.failed != null && s.permissions[0]?.outcome != null);
+  assert.deepEqual([state.sessions[0]!.status, state.sessions[0]!.failed, state.sessions[0]!.lastWords], ['done', 'limit', 'API Error: violet limit reached']);
+  assert.equal(state.permissions[0]!.outcome, 'aborted');
+  screen.close();
+  await hub.close();
+  assert.doesNotMatch(JSON.stringify([state, hub.board.view()]), /secret/);
+  assert.ok(fs.existsSync(sessionsFile) && fs.existsSync(auditFile));
+  for (const name of fs.readdirSync(dir)) assert.doesNotMatch(fs.readFileSync(path.join(dir, name), 'utf8'), /secret|violet/, name);
+  assert.doesNotMatch(lines.join('\n'), /secret|violet/);
+});
+
 test('a compaction gets an empty answer, and nothing of what it is told or writes is kept', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-compact-'));
   const sessionsFile = path.join(dir, 'sessions.json');

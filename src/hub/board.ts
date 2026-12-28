@@ -5,6 +5,7 @@
 
 import type {
   ContextUsage,
+  Failure,
   PermissionOutcome,
   PermissionView,
   Provider,
@@ -69,14 +70,32 @@ const WAITING_NOTIFICATIONS: Readonly<Record<string, WaitingFor>> = {
   agent_needs_input: 'input',
   elicitation_dialog: 'input',
   permission_prompt: 'permission',
+  // The limit was reset while the computer slept: the session goes on only after a key in the app.
+  quota_auto_resume_stale: 'input',
 };
 
 /** The notification that a session is idle: it is done, and waits for nobody. */
 const IDLE_NOTIFICATION = 'idle_prompt';
 
+/** The notification that a session goes on by itself, now that the limit it stopped at was reset. */
+const RESUMED_NOTIFICATION = 'quota_auto_resume_fired';
+
+/** Claude Code's kinds of error (StopFailure) by what they mean for the user; any other is 'other'. */
+const FAILURES: Readonly<Record<string, Failure>> = {
+  rate_limit: 'limit',
+  server_error: 'provider',
+  authentication_failed: 'sign-in',
+  oauth_org_not_allowed: 'sign-in',
+  account_on_hold: 'sign-in',
+  cloud_credential_error: 'sign-in',
+  billing_error: 'billing',
+  model_not_found: 'model',
+  max_output_tokens: 'too-long',
+};
+
 /** Whether a notification type changes what the display shows; the others the hub only notes. */
 export function showsNotification(type: string): boolean {
-  return type === IDLE_NOTIFICATION || Object.hasOwn(WAITING_NOTIFICATIONS, type);
+  return type === IDLE_NOTIFICATION || type === RESUMED_NOTIFICATION || Object.hasOwn(WAITING_NOTIFICATIONS, type);
 }
 
 /**
@@ -124,9 +143,9 @@ interface Session {
   base: BaseStatus;
   /** Since when base is what it is; a new prompt and the end of a turn count anew. */
   since: number;
-  /** When its last turn came to its own end; null while it works, when it was stopped or waits for something. */
+  /** When its last turn came to its own end or to an error; null while it works, when it was stopped or waits for something. */
   finishedAt: number | null;
-  /** The last words of its last turn (last-words.ts), until the next one. In memory only: never in snapshot(). */
+  /** The last words of its last turn, or of its error (last-words.ts), until the next one. In memory only: never in snapshot(). */
   lastWords: string | null;
   /** While base is 'waiting': what for, and since when. */
   waitingFor: WaitingFor | null;
@@ -172,6 +191,8 @@ interface Session {
   background: number;
   /** Who stopped the last turn; null when it was not stopped. */
   stopped: StoppedBy | null;
+  /** Why the last turn ended at an error; null when it did not. */
+  failed: Failure | null;
   /** The tool the agent's own check turned down last. */
   denied: { name: string; at: number } | null;
   /** Since when its context is being compacted: until PostCompact or anything else the main agent reports. */
@@ -220,6 +241,7 @@ function setStatus(session: Session, base: Exclude<BaseStatus, 'waiting'>, now: 
   session.lastWords = null;
   session.background = 0;
   session.stopped = null;
+  session.failed = null;
   session.waitingFor = null;
   session.waitingSince = null;
   session.question = null;
@@ -239,6 +261,7 @@ function waitFor(session: Session, reason: WaitingFor, now: number, question: st
   if (session.base !== 'waiting' || session.waitingFor !== reason) session.waitingSince = now;
   session.base = 'waiting';
   session.stopped = null;
+  session.failed = null;
   session.finishedAt = null;
   session.waitingFor = reason;
   session.question = reason === 'question' ? question : null;
@@ -318,7 +341,9 @@ export class Board {
     // A subagent's request at the app's card is over when the subagent stops, at the end of the turn or a
     // new prompt; or when its own tool ran or failed (matched together with the held requests, below).
     const name = event.hook_event_name;
-    if (name === 'UserPromptSubmit' || name === 'Stop' || name === 'Interrupt' || name === 'SessionEnd') {
+    // An error ends the main agent's turn; that of a subagent is the main agent's to deal with.
+    const failed = name === 'StopFailure' && agentId === null;
+    if (name === 'UserPromptSubmit' || name === 'Stop' || failed || name === 'Interrupt' || name === 'SessionEnd') {
       session.subagentAppRequests.clear();
       session.allowedHere = session.allowedHere.filter((r) => r.agentId !== null && name !== 'SessionEnd');
       if (agentId === null) session.asked = [];
@@ -351,6 +376,18 @@ export class Board {
         session.background = (event.background_tasks ?? []).filter((task) => RUNNING.has(task.status ?? '')).length;
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
       }
+
+      case 'StopFailure':
+        // The turn ended at an error: it is over but not done, until the next one. Being idle after it changes
+        // nothing (below). What was asked meanwhile, nobody waits for any more.
+        if (!failed) return [];
+        session.wrapUp = null;
+        setStatus(session, 'done', now);
+        session.since = now;
+        session.finishedAt = now;
+        session.failed = Object.hasOwn(FAILURES, event.error ?? '') ? FAILURES[event.error!]! : 'other';
+        session.lastWords = lastWords(event.last_assistant_message);
+        return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'aborted', now);
 
       case 'Interrupt': {
         // The turn was stopped, also in the middle of a tool: neither PostToolUse nor Stop follows.
@@ -398,6 +435,10 @@ export class Board {
             setStatus(session, 'done', now);
             session.finishedAt = now;
           }
+          return [];
+        }
+        if (type === RESUMED_NOTIFICATION) {
+          if (session.failed !== null) setStatus(session, 'working', now);
           return [];
         }
         const reason = WAITING_NOTIFICATIONS[type];
@@ -819,6 +860,7 @@ export class Board {
           mode: s.autoReview && (s.mode ?? 'default') === 'default' ? 'auto_review' : s.mode,
           background: s.background,
           stopped: s.stopped,
+          failed: s.failed,
           denied: s.denied,
           compacting: s.compacting,
           compacted: s.compacted,
@@ -1010,6 +1052,7 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     autoReview: false,
     background: 0,
     stopped: null,
+    failed: null,
     denied: null,
     compacting: null,
     compacted: null,

@@ -1,5 +1,5 @@
-// Which sessions are newly done: their last turn came to its own end, and nobody has looked at them on the
-// display since. A tap on a session, or opening it in its app from here, counts as a look; so does its next
+// Which sessions are newly done: their last turn came to its own end, or to an error, and nobody has looked at them
+// on the display since. A tap on a session, or opening it in its app from here, counts as a look; so does its next
 // prompt, which ends the state itself. The display alone keeps this, in its tab's storage, so a reload does not
 // lose it; the hub is told nothing. Without the DOM, so the tests can use it.
 //
@@ -12,7 +12,7 @@ export interface Store {
   write(value: string): void;
 }
 
-type Turn = Pick<SessionView, 'id' | 'status' | 'finishedAt' | 'background'>;
+type Turn = Pick<SessionView, 'id' | 'status' | 'finishedAt' | 'background' | 'failed'>;
 
 /** The turn a mark belongs to; null while there is none to mark. What still runs in the background is not done. */
 const turnOf = (session: Turn) => (session.status === 'done' && session.finishedAt !== null && session.background === 0 ? `${session.id} ${session.finishedAt}` : null);
@@ -29,12 +29,13 @@ export class Seen {
 
   /**
    * Takes the sessions of a new state. A display that remembers nothing cannot say what was looked at: what is
-   * done already counts as seen. Turns no longer shown are forgotten.
+   * done already counts as seen, but not an error, which is better said twice than never. Turns no longer shown are
+   * forgotten.
    */
   update(sessions: Turn[]): void {
-    const now = sessions.map(turnOf).filter((turn) => turn !== null);
     const before = this.turns;
-    this.turns = new Set(before === null ? now : now.filter((turn) => before.has(turn)));
+    const kept = sessions.filter((session) => (before === null ? !session.failed : before.has(turnOf(session) ?? '')));
+    this.turns = new Set(kept.map(turnOf).filter((turn) => turn !== null));
     if (before === null || this.turns.size !== before.size) this.save();
   }
 

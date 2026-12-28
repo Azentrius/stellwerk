@@ -26,6 +26,12 @@ export type SessionMode = 'default' | 'plan' | 'acceptEdits' | 'auto' | 'dontAsk
 /** Who stopped a turn before its end; 'unknown' when the agent does not say (Codex). */
 export type StoppedBy = 'user' | 'session' | 'system' | 'unknown';
 
+/**
+ * Why a turn ended at an error, as far as it tells what to do: a limit is reached, the provider has a problem, the
+ * sign-in or the billing needs a look, the model is not there, the answer grew too long; 'other' for the rest.
+ */
+export type Failure = 'limit' | 'provider' | 'sign-in' | 'billing' | 'model' | 'too-long' | 'other';
+
 /** Tokens in a session's context now, and its model's context window. */
 export interface ContextUsage {
   used: number;
@@ -44,9 +50,9 @@ export interface SessionView {
   status: SessionStatus;
   /** Since when it has this status: the oldest open request, what it waits for, its prompt or its turn's end; null when unknown. */
   since: number | null;
-  /** When its last turn came to its own end; null while it works, when it was stopped or waits for something. */
+  /** When its last turn came to its own end or to an error; null while it works, when it was stopped or waits for something. */
   finishedAt: number | null;
-  /** The last one or two sentences of its last turn, as plain text; null while it works or when not known. */
+  /** The last one or two sentences of its last turn, or of the error it ended at, as plain text; null while it works or when not known. */
   lastWords: string | null;
   /** What waits in the app, also next to a card on the display; a question on the display is not it. */
   waitingFor: WaitingFor | null;
@@ -65,6 +71,8 @@ export interface SessionView {
   background: number;
   /** Its last turn was stopped, and by whom; null when it ended by itself or a new one began. */
   stopped: StoppedBy | null;
+  /** Its last turn ended at an error (its status is 'done'), and why; null otherwise. */
+  failed: Failure | null;
   /** The tool the agent's own check turned down last (Claude Code's auto mode), and when. */
   denied: { name: string; at: number } | null;
   /** Since when its context is being compacted; null when it is not. */

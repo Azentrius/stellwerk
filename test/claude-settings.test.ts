@@ -33,6 +33,7 @@ test("every hook goes to the local hub with the token header, the app's id of th
     'PreCompact',
     'SessionEnd',
     'Stop',
+    'StopFailure',
     'SubagentStart',
     'SubagentStop',
     'UserPromptSubmit',

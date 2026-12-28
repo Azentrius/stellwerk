@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.16.0 – 2026-12-28
+
+A turn that ended at an error says so, instead of standing there as "Working".
+
+- **Errors in red, with the reason.** Until now a session whose turn broke off, say at a reached limit or a
+  problem at the provider, went on showing "Working". Now its row turns red and says why; it stands above what is
+  newly done, and the title counts it ("1 error"). A tap shows the app's own message, and the icon turns grey.
+- **It wakes the display,** without a sound, and does not go behind the line of the sessions at rest before you
+  looked at it.
+- **Its open cards go.** What the session had asked for before the error nobody waits for any more.
+- **A limit that was reset** (from the documentation, not seen yet): a session that goes on by itself shows
+  "Working" again; one whose limit was reset while the computer slept waits for you, as it needs a key in the app.
+- **One new hook,** `StopFailure`: run `stellwerk hooks install` once after the update (`stellwerk status` says so).
+  The hub answers it at once and empty. It keeps the kind of error and, in memory only, the app's message.
+- **No stop button.** It was planned with this version and is dropped: a hook can end a turn only between two tools,
+  the app's own button at once. The reasons are in the [roadmap](ROADMAP.md#not-planned).
+
 ## 0.15.1 – 2026-12-28
 
 A calmer agents column: icons instead of words, whole names, and everything else a tap away.

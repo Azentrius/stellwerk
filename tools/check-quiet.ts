@@ -1,7 +1,7 @@
 // The display at rest in a real Edge: after the time with nothing new it dims, the clock still readable,
 // and stays so while nothing changes; a tap wakes it without pressing what lies below; an open request
-// wakes it and keeps it awake; a new answer due in the app, a monitor going down, a new pull request and
-// failed checks wake it, and so does the hub going away. At night (a second hub whose night is now) it
+// wakes it and keeps it awake; a new answer due in the app, a turn that ends at an error, a monitor going down, a new
+// pull request and failed checks wake it, and so does the hub going away. At night (a second hub whose night is now) it
 // rests darker than by day, still readable; a tap and an open request wake it. Isolated hubs with made-up tokens and a rest time
 // of 1.5 s; GitHub's and Uptime Kuma's answers are made up here, nothing goes online. Needs the display
 // built (npm run build) and Edge.
@@ -143,6 +143,11 @@ try {
   await hook(hub.port, token, 'asking-1', { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'x' });
   await untilAwake('a new answer due in the app');
   await untilResting('while that answer is still due');
+  await hook(hub.port, token, 'failing-1', { hook_event_name: 'UserPromptSubmit', session_title: 'Failing', prompt: 'x' });
+  await untilResting('while that session works');
+  await hook(hub.port, token, 'failing-1', { hook_event_name: 'StopFailure', error: 'rate_limit' });
+  await untilAwake('a turn that ends at an error');
+  await untilResting('while the error stands');
   down.push('Server');
   await untilAwake('a monitor going down');
   await untilResting('while it stays down');

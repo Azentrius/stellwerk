@@ -40,6 +40,9 @@ const knownEvent = z.discriminatedUnion('hook_event_name', [
     /** The turn's last answer. The hub keeps only its last words (last-words.ts), and only in memory. */
     last_assistant_message: extra(z.string()),
   }),
+  // The turn ended at an error; it comes in place of Stop. Of the error its kind is kept and, in memory only, the
+  // app's message (last-words.ts), which it carries where Stop has the answer. Its details are dropped here.
+  z.object({ hook_event_name: z.literal('StopFailure'), ...common, error: extra(text(100)), last_assistant_message: extra(z.string()) }),
   // The turn was stopped: by the user, another session or the system. No Stop follows.
   z.object({ hook_event_name: z.literal('Interrupt'), ...common, source: extra(text(50)) }),
   // The agent's own check (auto mode) turned a tool call down. Only which tool is kept.

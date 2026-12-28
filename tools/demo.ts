@@ -384,6 +384,16 @@ void (async () => {
     await pause(45_000);
   }
 })();
+// One whose turn ends at an error 40 s from now, and that goes on a minute and a half later.
+void (async () => {
+  const mail = { session_title: 'Newsletter in two languages', ...run('claude-opus-5-6', 'high', 'default') };
+  for (;;) {
+    send('mail', 'newsletter', { hook_event_name: 'UserPromptSubmit', ...mail });
+    await pause(40_000);
+    send('mail', 'newsletter', { hook_event_name: 'StopFailure', ...mail, error: 'server_error', last_assistant_message: 'API Error: 529 Overloaded. Try again in a few minutes.' });
+    await pause(90_000);
+  }
+})();
 // One whose context is compacted for 40 s out of every 90.
 void (async () => {
   for (;;) {

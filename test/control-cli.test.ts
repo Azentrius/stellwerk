@@ -184,7 +184,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.match(outcome.output, /ok {2}Hub: answers on 127\.0\.0\.1:\d+, Stellwerk 9\.9\.9/);
     assert.match(outcome.output, /ok {2}Task "Stellwerk hub": running, starts releases\\stellwerk-9\.9\.9/);
     assert.match(outcome.output, /ok {2}Display: open/);
-    assert.match(outcome.output, /ok {2}Claude Code: 15 hooks, with the app's session id/);
+    assert.match(outcome.output, /ok {2}Claude Code: 16 hooks, with the app's session id/);
     assert.match(outcome.output, /ok {2}Claude Code: STELLWERK_TOKEN is set/);
     assert.match(outcome.output, /ok {2}Codex: 9 hooks run .*[\\/]stellwerk[\\/]codex[\\/]hook\.mjs\. Whether they are allowed only Codex tells \(\/hooks\)/);
     assert.match(outcome.output, /All is well\./);
