@@ -116,14 +116,15 @@ export interface Texts {
   justNow: string;
   /** Days as a length of time. */
   days: (n: number) => string;
-  subagents: (n: number) => string;
   /** The line behind which the sessions that ended or rest wait, closed and open. */
   restingMore: (n: number, newlyDone: number) => string;
   decisionsTitle: (n: number) => string;
   /** A session's details, opened by a tap on it. */
   details: {
+    state: string;
+    project: string;
+    agent: string;
     folder: string;
-    model: string;
     context: string;
     contextOf: (usedK: string, sizeK: string, percent: string) => string;
     subagents: string;
@@ -131,7 +132,6 @@ export interface Texts {
     session: string;
     unknown: string;
     none: string;
-    effort: string;
     mode: string;
     background: string;
     stillRunning: (n: number) => string;
@@ -380,12 +380,13 @@ const en: Texts = {
   ago: (n, unit) => (unit === 'd' ? `${n} days ago` : `${n} ${unit} ago`),
   days: (n) => `${n} days`,
   justNow: 'just now',
-  subagents: (n) => (n === 1 ? '1 subagent' : `${n} subagents`),
   restingMore: (n, newlyDone) => `${n} ended or at rest${newlyDone > 0 ? ` · ${newlyDone} newly done` : ''}`,
   decisionsTitle: (n) => (n === 1 ? 'The last decision' : `The last ${n} decisions`),
   details: {
+    state: 'State',
+    project: 'Project',
+    agent: 'Agent',
     folder: 'Folder',
-    model: 'Model',
     context: 'Context',
     contextOf: (used, size, percent) => `${used}k of ${size}k (${percent} %)`,
     subagents: 'Subagents',
@@ -393,7 +394,6 @@ const en: Texts = {
     session: 'Session',
     unknown: 'not known',
     none: 'none yet',
-    effort: 'Effort',
     mode: 'Permissions',
     background: 'Background',
     stillRunning: (n) => `${n} still running when the turn ended`,
@@ -651,12 +651,13 @@ const de: Texts = {
   ago: (n, unit) => (unit === 'd' ? `vor ${n} Tagen` : `vor ${n} ${unit}`),
   days: (n) => `${n} Tage`,
   justNow: 'gerade eben',
-  subagents: (n) => (n === 1 ? '1 Subagent' : `${n} Subagenten`),
   restingMore: (n, newlyDone) => `${n} beendet oder in Ruhe${newlyDone > 0 ? ` · ${newlyDone} neu fertig` : ''}`,
   decisionsTitle: (n) => (n === 1 ? 'Die letzte Entscheidung' : `Die letzten ${n} Entscheidungen`),
   details: {
+    state: 'Zustand',
+    project: 'Projekt',
+    agent: 'Agent',
     folder: 'Ordner',
-    model: 'Modell',
     context: 'Kontext',
     contextOf: (used, size, percent) => `${used}k von ${size}k (${percent} %)`,
     subagents: 'Subagenten',
@@ -664,7 +665,6 @@ const de: Texts = {
     session: 'Sitzung',
     unknown: 'unbekannt',
     none: 'noch keins',
-    effort: 'Aufwand',
     mode: 'Freigaben',
     background: 'Hintergrund',
     stillRunning: (n) => (n === 1 ? '1 Aufgabe lief am Ende des Zugs noch' : `${n} Aufgaben liefen am Ende des Zugs noch`),

@@ -1,25 +1,25 @@
-// The agents column: every session in two lines, with how full its context is in front (the percentage over a
-// thin line). On top its name (bold), which has the line for itself, with what tells it from another of the
-// same name; below, in grey, its project and what it runs with (model, effort, mode), and at the right its
-// state with how long. Whose agent it is says the model; only where it does not, the agent's name is there.
-// Colour only for what is for somebody (states.ts): a request, an answer, a turn newly done; those that wait
-// and those newly done also say their question or last words. The order comes from order.ts. Sessions that
-// ended or rest (resting.ts) make way in one line at the foot, which opens on a tap. A tap on a session (or
-// Enter or Space on it) opens its details below it: folder, model, context, subagents, the tool it used last;
-// the next closes them. When the hub knows where (SessionView.openable), the details end with a button that
-// opens the session in its app. Each session keeps its element while only its content is drawn anew, and that
-// content takes no pointer events, so a tap that meets a render still reaches the session; the button takes its
-// own and stays in place.
+// The agents column: every session on one row, with as few words as it takes. In front its state as an icon
+// (states.ts), then its name (bold, on up to two lines) with what tells it from another of the same name; at the
+// right an open lock if its mode skips every check, how long, from a minute on, and how full its context is, a
+// line whose percentage shows from 80 % on.
+// What the icon means and everything else stands in its details, which a tap opens: the state in words, the
+// project, the agent with model and effort, the mode, the context, the folder and the tool it used last; the
+// next tap closes them. Colour only for what is for somebody: a request, an answer, a turn newly done; those
+// that wait and those newly done also say their question or last words. The order comes from order.ts. Sessions
+// that ended or rest (resting.ts) make way in one line at the foot, which opens on a tap. When the hub knows
+// where (SessionView.openable), the details end with a button that opens the session in its app. Each session
+// keeps its element while only its content is drawn anew, and that content takes no pointer events, so a tap
+// that meets a render still reaches the session; the button takes its own and stays in place.
 //
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ContextUsage, SessionView } from '../../src/shared/protocol.js';
 import { contextPercent } from './context.ts';
-import { el, icon, label } from './dom.ts';
+import { el, icon, stateIcon } from './dom.ts';
 import type { Texts } from './i18n.ts';
 import { meterTone } from './levels.ts';
 import { modelName, naming, providerName } from './naming.ts';
-import { compacts, modeState, sessionState, state } from './states.ts';
+import { compacts, modeState, sessionState, state, type State } from './states.ts';
 import { visible } from './visible.ts';
 import { ago, elapsed } from './time.ts';
 
@@ -116,7 +116,7 @@ export function renderAgents(
     // The button stays where it is over the renders, so a press on it is not lost; what is before it is new.
     const button = open && session.openable ? agents.items.openButton(session.id, texts.openIn(providerName(session.provider, session.terminal, texts)), agents.open) : null;
     for (const child of [...item.childNodes]) if (child !== button) child.remove();
-    item.prepend(...fresh.childNodes, ...(open ? [agentDetails(session, now, texts)] : []));
+    item.prepend(...fresh.childNodes, ...(open ? [agentDetails(session, agents.isNew(session), now, texts)] : []));
     if (button && button.parentElement !== item) item.append(button);
     return item;
   };
@@ -139,82 +139,73 @@ export function renderAgents(
   }
 }
 
-/** A session's details, below its two lines: folder, model, context, subagents and the tool it used last. */
-function agentDetails(session: SessionView, now: number, texts: Texts): HTMLDListElement {
+/** A session's details, below its row: what its icon means, and everything the row leaves out. */
+function agentDetails(session: SessionView, newlyDone: boolean, now: number, texts: Texts): HTMLDListElement {
   const list = el('dl', 'agent__details');
-  const row = (term: string, value: string, mono = false) => list.append(el('dt', undefined, term), el('dd', mono ? 'az-mono' : undefined, value));
+  const row = (term: string, value: string, mono = false) => {
+    const node = el('dd', mono ? 'az-mono' : undefined, value);
+    list.append(el('dt', undefined, term), node);
+    return node;
+  };
+  const { shown, since } = stateOf(session, newlyDone, now, texts);
+  row(texts.details.state, `${shown.text} · ${elapsed(now - since, texts)}`);
+  if (session.project) row(texts.details.project, session.project);
+  const agent = [providerName(session.provider, session.terminal, texts), session.model ? modelName(session.model) : '', session.effort ? effortName(session.effort, texts) : ''];
+  row(texts.details.agent, agent.filter(Boolean).join(' · '));
+  if (session.mode) {
+    const node = row(texts.details.mode, texts.modes[session.mode].long);
+    const mode = modeState(session.mode, texts);
+    if (mode) node.prepend(stateIcon(mode));
+  }
   const usage = session.context;
-  row(texts.details.folder, session.cwd, true);
-  row(texts.details.model, session.model ?? texts.details.unknown);
-  if (session.effort) row(texts.details.effort, effortName(session.effort, texts));
-  if (session.mode) row(texts.details.mode, texts.modes[session.mode].long);
   row(
     texts.details.context,
     usage ? texts.details.contextOf(texts.number(usage.used / 1000, 0), texts.number(usage.size / 1000, 0), texts.number(contextPercent(usage) ?? 0, 0)) : texts.details.unknown,
   );
   if (session.compacted) row(texts.details.compacted, `${ago(now - session.compacted.at, texts)} · ${session.compacted.manual ? texts.details.byHand : texts.details.byItself}`);
-  row(texts.details.subagents, texts.number(session.subagents, 0));
+  if (session.subagents > 0) row(texts.details.subagents, texts.number(session.subagents, 0));
   if (session.background > 0) row(texts.details.background, texts.details.stillRunning(session.background));
   if (session.stopped) row(texts.details.lastTurn, texts.details.stoppedBy[session.stopped]);
   if (session.denied) row(texts.details.denied, `${session.denied.name} · ${ago(now - session.denied.at, texts)}`);
   row(texts.details.lastTool, session.lastTool ? `${session.lastTool.name} · ${ago(now - session.lastTool.at, texts)}` : texts.details.none);
+  row(texts.details.folder, session.cwd, true);
   row(texts.details.session, session.id.slice(0, 8), true);
   return list;
 }
 
+/** From this on a row says how long: seconds that count up on every row are nothing but unrest. */
+const TIME_SHOWN_AFTER_MS = 60_000;
+
 function agentEntry(session: SessionView, extra: string, newlyDone: boolean, open: boolean, now: number, texts: Texts): HTMLLIElement {
-  const { name, project } = naming(session.project, session.title, session.id);
-  const item = el('li', `entry agent agent--${session.status} entry--meter`);
+  const item = el('li', `entry agent agent--${session.status}`);
   item.title = visible(session.cwd);
-  const top = el('span', 'entry__line');
-  top.append(el('span', 'entry__name', name));
-  // The folder may be what the line below says as the project.
-  if (extra && extra !== project) top.append(el('span', 'entry__extra', extra));
-  const bottom = el('span', 'entry__line');
-  bottom.append(el('span', 'entry__details', runsWith(session, project, texts)));
+  const { shown, since } = stateOf(session, newlyDone, now, texts);
+  const line = el('span', 'entry__line');
+  line.append(el('span', 'entry__name', naming(session.project, session.title, session.id).name));
+  if (extra) line.append(el('span', 'entry__extra', extra));
+  const aside = el('span', 'agent__aside');
   const mode = modeState(session.mode, texts);
-  if (mode && session.mode && session.status !== 'ended') {
-    const node = label(mode);
-    node.title = texts.modes[session.mode].long;
-    bottom.append(node);
-  }
-  bottom.append(stateNode(session, newlyDone, now, texts));
-  item.append(contextMeter(session.context, texts), top, bottom);
+  if (mode && session.status !== 'ended') aside.append(stateIcon(mode));
+  if (now - since >= TIME_SHOWN_AFTER_MS) aside.append(el('span', 'entry__time', elapsed(now - since, texts)));
+  // Empty it would still take the gap in front of it from the name.
+  if (aside.childElementCount > 0) line.append(aside);
+  item.append(stateIcon(shown), line, contextMeter(session.context, texts));
   const words = wordsOf(session, newlyDone, open);
-  if (words) {
-    item.classList.add('agent--words');
-    item.append(el('span', open ? 'agent__words agent__words--whole' : 'agent__words', words));
-  }
+  if (words) item.append(el('span', open ? 'agent__words agent__words--whole' : 'agent__words', words));
   return item;
 }
 
 /**
- * The state with how long: what waits since it does, what is newly done since its end, a compaction since it
+ * The state and since when: what waits since it does, what is newly done since its end, a compaction since it
  * began, the others since their last event.
  */
-function stateNode(session: SessionView, newlyDone: boolean, now: number, texts: Texts): HTMLSpanElement {
+function stateOf(session: SessionView, newlyDone: boolean, now: number, texts: Texts): { shown: State; since: number } {
   const compacting = compacts(session, now);
-  const shown = compacting ? state('neutral', texts.compacting) : sessionState(session, newlyDone, texts);
   const waits = session.status === 'permission' || session.status === 'waiting';
-  const since = (waits ? session.since : compacting ? session.compacting : newlyDone ? session.finishedAt : null) ?? session.lastActivity;
-  const text = `${shown.text} · ${elapsed(now - since, texts)}`;
-  return shown.tone === 'neutral' ? el('span', 'agent__state', text) : label({ ...shown, text });
-}
-
-/**
- * The second line: the project, whose agent, its subagents, the model, the effort and the mode, as far as known.
- * A model with a name of its own ("Opus 5.6") says that it is Claude.
- */
-function runsWith(session: SessionView, project: string, texts: Texts): string {
-  const model = session.model && session.status !== 'ended' ? modelName(session.model) : '';
-  const said = session.provider === 'claude' && model !== '' && model !== session.model;
-  const parts = [project, said ? '' : providerName(session.provider, session.terminal, texts), session.subagents > 0 ? texts.subagents(session.subagents) : ''];
-  if (session.status !== 'ended') {
-    parts.push(model, session.effort ? effortName(session.effort, texts) : '');
-    // The mode that has a label of its own is not said twice; asking is the normal case.
-    if (session.mode && session.mode !== 'default' && modeState(session.mode, texts) === null) parts.push(texts.modes[session.mode].short);
-  }
-  return parts.filter(Boolean).join(' · ');
+  return {
+    shown: compacting ? state('neutral', texts.compacting, 'exchange-alt') : sessionState(session, newlyDone, texts),
+    since: (waits ? session.since : compacting ? session.compacting : newlyDone ? session.finishedAt : null) ?? session.lastActivity,
+  };
 }
 
 /** What the session says: its question, or the last words of its turn while it waits, is newly done or opened. */
@@ -227,11 +218,14 @@ function effortName(effort: string, texts: Texts): string {
   return texts.efforts[effort] ?? effort;
 }
 
-/** The percentage over a thin line; its words are its name and tooltip. Empty while not known. */
+/**
+ * How full the context is: a thin line, and over it the percentage once it needs attention. Its words are its
+ * name and tooltip. While not known, nothing shows.
+ */
 function contextMeter(usage: ContextUsage | null, texts: Texts): HTMLSpanElement {
   const percent = contextPercent(usage);
   const tone = meterTone(percent);
-  const node = el('span', tone === 'neutral' ? 'meter' : `meter meter--${tone}`);
+  const node = el('span', percent === null ? 'meter meter--unknown' : tone === 'neutral' ? 'meter' : `meter meter--${tone}`);
   const name = percent === null ? texts.contextUnknown : texts.context(`${texts.number(percent, 0)} %`);
   node.setAttribute('role', 'img');
   node.setAttribute('aria-label', name);
@@ -240,6 +234,7 @@ function contextMeter(usage: ContextUsage | null, texts: Texts): HTMLSpanElement
   const fill = el('span', 'meter__fill');
   fill.style.transform = `scaleX(${(percent ?? 0) / 100})`;
   bar.append(fill);
-  node.append(el('span', 'meter__value', percent === null ? '' : `${texts.number(percent, 0)} %`), bar);
+  if (percent !== null && tone !== 'neutral') node.append(el('span', 'meter__value', `${texts.number(percent, 0)} %`));
+  node.append(bar);
   return node;
 }

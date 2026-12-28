@@ -301,6 +301,7 @@ button { font: inherit; }
 .pull > .entry__icon { grid-row: 1 / span 2; align-self: start; margin-block-start: 0.2rem; }
 .pull > .entry__line { grid-column: 2; }
 .entry__icon { flex: none; align-self: center; display: inline-flex; justify-content: center; inline-size: 1.2rem; color: var(--text-subtle); }
+.entry__icon--info { color: var(--status-info); }
 .entry__icon--success { color: var(--status-success); }
 .entry__icon--warning { color: var(--status-warning); }
 .entry__icon--danger { color: var(--status-danger); }
@@ -312,24 +313,25 @@ button { font: inherit; }
 .agent--ended .entry__name { color: var(--text-disabled); font-weight: 400; }
 /* Shown since a restart of the hub, until its next event: grey, as nothing is known of it yet. */
 .agent--unknown .entry__name { color: var(--text-subtle); }
-/* How full an agent's context is, in front of it over both lines: the percentage over a thin line, quiet in
-   grey; attention from 80 %. */
-.entry--meter { display: grid; grid-template-columns: 2.8rem minmax(0, 1fr); column-gap: var(--sp-md); align-items: center; }
-.entry--meter > .meter { grid-row: 1 / span 2; }
-.entry--meter > .entry__line { grid-column: 2; }
-/* The name has the first line for itself, so it is cut as late as can be. */
-.agent .entry__name { flex: 0 1 auto; }
-/* Its state at the right of the second line: plain and grey, or a label when it is for somebody. */
-.agent__state { flex: none; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
-.agent .az-label { line-height: 1.35; font-variant-numeric: tabular-nums; }
+/* A session on one row: its state as an icon, its name on up to two lines, how long, and at the right how full
+   its context is, so that the icons and the lines stand below each other. */
+.agent { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) 2.8rem; column-gap: var(--sp-md); align-items: center; min-height: 2.2rem; align-content: center; }
+.agent > .entry__icon { font-size: 1.05rem; }
+.agent .entry__name { flex: 0 1 auto; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* At the right of its name: an open lock for the mode that skips every check, and how long. */
+.agent__aside { flex: none; align-self: center; display: inline-flex; align-items: center; gap: var(--sp-sm); margin-inline-start: auto; }
+/* Open, all of its name shows. */
+.agent[aria-expanded="true"] .entry__name { display: block; }
 /* What it asks or said last, on up to two lines; all of it once it is open. */
-.agent--words > .meter { grid-row: 1 / span 3; }
-.agent__words { grid-column: 2; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.agent__words { grid-column: 2 / -1; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .agent__words--whole { display: block; }
+.agent__details .entry__icon { display: inline-flex; margin-inline-end: var(--sp-xs); vertical-align: -0.15em; }
 .meter { display: flex; flex-direction: column; gap: 0.3rem; color: var(--text-subtle); }
 .meter__value { font-size: 1rem; line-height: 1; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .meter__bar { display: block; height: 0.2rem; overflow: hidden; background: var(--line); border-radius: var(--radius-pill); }
 .meter__fill { display: block; height: 100%; background: var(--text-subtle); transform-origin: left center; transform: scaleX(0); }
+/* An empty line would look like an empty context. */
+.meter--unknown { visibility: hidden; }
 .meter--warning { color: var(--status-warning); }
 .meter--warning .meter__fill { background: var(--status-warning); }
 .meter--danger { color: var(--status-danger); }
@@ -342,8 +344,8 @@ button { font: inherit; }
 .agent--tappable > *, .entry--tappable > * { pointer-events: none; }
 .agent--tappable:focus-visible, .entry--tappable:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 /* The button in a session's details that opens it in its app: it takes its own taps. */
-.agent--tappable > .agent__open { grid-column: 2; justify-self: start; margin-block-start: var(--sp-sm); pointer-events: auto; }
-.agent__details { grid-column: 2; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-xs) var(--sp-md); margin: var(--sp-xs) 0 0; color: var(--text-subtle); }
+.agent--tappable > .agent__open { grid-column: 2 / -1; justify-self: start; margin-block-start: var(--sp-sm); pointer-events: auto; }
+.agent__details { grid-column: 2 / -1; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-xs) var(--sp-md); margin: var(--sp-xs) 0 0; color: var(--text-subtle); }
 .agent__details dt { color: var(--text-subtle); }
 .agent__details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
 /* The line behind which the sessions wait that ended or rest: quiet, but as high as a button. */

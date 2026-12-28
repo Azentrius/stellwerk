@@ -268,6 +268,11 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.15.1 – A calmer agents column ✅
+
+Done in 0.15.1 (see [CHANGELOG](CHANGELOG.md)): with real sessions the second line held six things and cut most of
+them. Now a session is one row, with an icon for its state and a whole name; the words stand in its details.
+
 ## 0.15.0 – Names in full, and compaction ✅
 
 Done in 0.15.0 (see [CHANGELOG](CHANGELOG.md)): the last two parts of stage 12. A look at three weeks of real
@@ -514,8 +519,8 @@ turn ended and *why* it waits. All display only, in small releases. **All parts 
 4 and 5 in 0.14.0, 3 and 6 in 0.15.0.**
 
 1. **Model, effort and permission mode as chips.** ✅ From Claude Code's tool, permission and turn-end hooks
-   (since 2.1.345) and Codex' events. Since 0.14.0 they are plain words in a session's second line; only the
-   mode that skips every check keeps the colour of attention. The probe of 2026-12-25 showed that the window
+   (since 2.1.345) and Codex' events. Since 0.15.1 they stand in a session's details; only the
+   mode that skips every check has an icon in its row, an open lock. The probe of 2026-12-25 showed that the window
    the hooks name is the model's (1M), while the desktop app may count with a smaller one (400k): the
    app's figure goes first. `PermissionDenied` is taken from the documentation; it did not come up in the
    probe.

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.1 – 2026-12-28
+
+A calmer agents column: icons instead of words, whole names, and everything else a tap away.
+
+- **One row per session:** an icon for its state, its name, how long, and how full its context is. Before, project,
+  model, effort, mode and state shared one line, and most of them were cut in the middle.
+- **Names on up to two lines,** so that hardly any is cut; the details show the longest in full.
+- **The details say it in words:** a tap on a session names its state, its project, the agent with model and effort,
+  and how it handles permissions. The README explains the icons.
+- **An open lock** in the row marks the mode that skips every check, in place of the word "Unchecked".
+- **Less that moves:** the time shows from a minute on, instead of counting seconds on every row, and the context's
+  percentage from 80 % on, where it needs attention. A session whose context is not known shows no empty line.
+
 ## 0.15.0 – 2026-12-28
 
 Names in full, sessions of the same name told apart, and a context value that is true after a compaction.
