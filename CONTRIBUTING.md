@@ -38,9 +38,11 @@ npm run demo                   # the display with made-up sessions: http://127.0
 The tests and checks start isolated hubs with made-up tokens in temporary folders; nothing goes online,
 and your own token, settings and audit log stay untouched. `stellwerk update` runs for real against a
 made-up Windows that records every program instead of running it; only `test/windows.test.ts` reads the
-real Task Scheduler, and changes nothing. The `test` workflow runs all of this on Windows on every push
-and pull request, together with `npm audit`, the changelog section for the version and the package
-installed as a user would; its job `test` has to be green before a merge.
+real Task Scheduler, and changes nothing. The checks in Edge take the system's language. When texts or
+places changed, run them in the other one too (`$env:STELLWERK_CHECK_LANG = 'en'` or `'de'`): the texts
+differ in width. The `test` workflow runs all of this on Windows, in English, on every push and pull
+request, together with `npm audit`, the changelog section for the version and the package installed as a
+user would; its job `test` has to be green before a merge.
 
 ## How Stellwerk is built
 

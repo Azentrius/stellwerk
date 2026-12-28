@@ -27,6 +27,7 @@ import path from 'node:path';
 import { displayKey, displayStartPage, startHub, type Hub } from '../src/hub/hub.ts';
 import { check, openEdge, pause, until, type Edge } from './edge.ts';
 import { answerOf, behaviorOf, hook } from './hooks.ts';
+import { pickTexts } from '../ui/src/i18n.ts';
 import { countRenders, measure, openDisplay, press, screenshot, scrollWith, settled, swipe, tap, wheel, type Box, type Geometry, type ListSpec } from './lists.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -875,6 +876,32 @@ try {
   await browser.evaluate("document.querySelector('#waiting-list').scrollTop = 0");
   let pullsShown = await pullsLine();
   check(/^1 (pull request|Pull Request)$/.test(pullsShown.text) && pullsShown.expanded === 'false' && pullsShown.shown === 0, `while a card waits, the pull requests stand behind one line ("${pullsShown.text}")`);
+  // What the display says for a moment lies over nothing to tap, whatever it says and in whichever language.
+  const messages = ['en', 'de'].flatMap((language) => {
+    const t = pickTexts([language]).texts;
+    return [t.alreadyDecided, t.notOpen, t.tooSoon, t.notTaken, t.openUnknown, t.openFailed, ...Object.values(t.opening)];
+  });
+  const covering = await browser.call<string[]>(
+    `(messages) => {
+      const toast = document.querySelector('#toast');
+      const before = [toast.hidden, toast.lastChild.textContent];
+      toast.hidden = false;
+      const found = messages.flatMap((message) => {
+        toast.lastChild.textContent = message;
+        const t = toast.getBoundingClientRect();
+        const outside = t.top < 0 || t.left < 0 || t.right > innerWidth ? [message + ': outside the window'] : [];
+        const under = [...document.querySelectorAll('button, a, .entry--tappable, .agent, .card')].filter((n) => {
+          const b = n.getBoundingClientRect();
+          return b.width > 0 && b.top < t.bottom && b.bottom > t.top && b.left < t.right && b.right > t.left;
+        });
+        return [...outside, ...under.map((n) => message + ': over ' + (n.id || n.className))];
+      });
+      [toast.hidden, toast.lastChild.textContent] = before;
+      return found;
+    }`,
+    messages,
+  );
+  check(covering.length === 0, `each of the ${messages.length} messages, in both languages, lies over nothing to tap (${covering.join('; ') || 'none'})`);
   const cardsAt = pullsShown.cards;
   await click((await decisions()).box);
   await until('the decisions are open', async () => (await pullsLine()).decisions === 'true');

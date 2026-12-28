@@ -535,15 +535,16 @@ button { font: inherit; }
 .night .col--status { filter: brightness(0.3); }
 
 /* ---------- toast: a note, with its icon ---------- */
+/* In the row of the headings, at the end of the pages: there is nothing to tap there, so it takes no tap meant
+   for what it covers. The status column beside it is 24fr of 100 wide. */
 .toast {
   position: fixed;
-  inset-block-end: var(--sp-lg);
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
+  inset-block-start: var(--sp-xs);
+  inset-inline-end: calc(24% + var(--sp-lg));
   display: flex;
   align-items: center;
   gap: var(--sp-sm);
-  padding: var(--sp-sm) var(--sp-lg);
+  padding: var(--sp-xs) var(--sp-lg);
   background: var(--bg-floating);
   border: 2px solid var(--status-info);
   border-radius: var(--radius-pill);

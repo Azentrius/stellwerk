@@ -27,6 +27,8 @@ card always in view.
   Dependabot's of all repositories stand behind one line. While a card is there, the pull requests give way to it
   behind a line at the foot.
 - **Uptime Kuma, hardware and the plans' usage** share the status column. The plans' limits are one block.
+- **Short messages** ("Opening in Claude …") stand in the row of the headings, no longer at the foot, where they
+  covered the lines to tap for a few seconds.
 - Times of two days and more are given in days.
 
 ## 0.13.1 – 2026-12-27
