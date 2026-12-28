@@ -61,6 +61,10 @@ const knownEvent = z.discriminatedUnion('hook_event_name', [
   z.object({ hook_event_name: z.literal('Notification'), ...common, notification_type: text(100).optional() }),
   // An MCP server asks the user something during its tool call. Only who asks is kept, not what.
   z.object({ hook_event_name: z.literal('Elicitation'), ...common, mcp_server_name: text(500).optional(), mode: text(50).optional() }),
+  // The session's context is compacted, by hand or by itself. What it was told to keep and the summary, which
+  // holds the whole session, are dropped here.
+  z.object({ hook_event_name: z.literal('PreCompact'), ...common, trigger: extra(text(50)) }),
+  z.object({ hook_event_name: z.literal('PostCompact'), ...common, trigger: extra(text(50)) }),
   z.object({ hook_event_name: z.literal('SubagentStart'), ...common }),
   z.object({ hook_event_name: z.literal('SubagentStop'), ...common }),
   z.object({ hook_event_name: z.literal('SessionEnd'), ...common, reason: text(100).optional() }),

@@ -1,7 +1,7 @@
 // The sessions on the display, remembered over a restart of the hub, so that the agents column is not empty
 // until each session sends its next event. Only what the display shows of a session: its id, provider,
-// folder, title, project, how full its context is, the desktop app's own id of it (to open it there) and when
-// it was last active. Never a question, a prompt, a tool's input or a request.
+// folder, title, project, how full its context is, the desktop app's own id of it (to open it there), when the
+// hub first saw it and when it was last active. Never a question, a prompt, a tool's input or a request.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -27,6 +27,7 @@ const savedSession = z.object({
     .nullable()
     .optional(),
   appSession: z.string().max(100).nullable().optional(),
+  startedAt: z.number().nonnegative().nullable().optional(),
   lastActivity: z.number().nonnegative(),
 });
 const savedList = z.array(z.unknown()).max(MAX_SESSIONS);

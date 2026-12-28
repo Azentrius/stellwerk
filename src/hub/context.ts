@@ -3,8 +3,9 @@
 //
 // - Claude Code (~/.claude/projects): the last answer of the main agent carries its usage (input with cache,
 //   and output), which together is what the context holds now. The window is not in the data; it comes
-//   from the model. The desktop app also writes the session's title into it (custom-title), which not
-//   every hook event carries.
+//   from the model. After a compaction (compact_boundary) that usage is no longer true: until the next
+//   answer nobody knows how full the context is. The desktop app also writes the session's title into it
+//   (custom-title), which not every hook event carries.
 // - Codex (~/.codex/sessions): token_count entries carry the last usage and the model's context window,
 //   and the usage of the plan's limits (`rate_limits`). Its latest turn_context also says who approves
 //   (`approvals_reviewer`), which the hub needs to know. Codex' hook events carry no name for the
@@ -87,6 +88,13 @@ export function usageOfLine(line: string): { used: number; model: string | null 
   const used = count(u.input_tokens) + count(u.cache_read_input_tokens) + count(u.cache_creation_input_tokens) + count(u.output_tokens);
   if (used === 0) return null;
   return { used, model: typeof model === 'string' && model.length <= 200 ? model : null };
+}
+
+/** Whether a Claude Code transcript line says that the main agent's context was compacted there. */
+export function isCompaction(line: string): boolean {
+  if (!line.includes('"compact_boundary"')) return false;
+  const entry = parseObject(line);
+  return entry?.type === 'system' && entry.subtype === 'compact_boundary' && entry.isSidechain !== true;
 }
 
 /** A session's title from a Claude Code transcript line: the app writes it as a custom-title entry, often. */
@@ -237,9 +245,9 @@ export async function readLastFromEnd<T>(file: string, parse: (line: string) => 
   }
 }
 
-/** The usage of the last answer of the main agent in a Claude Code transcript. */
-export function readContextUsage(file: string): Promise<{ used: number; model: string | null } | null> {
-  return readLastFromEnd(file, usageOfLine);
+/** The usage of the last answer of the main agent in a Claude Code transcript; 'compacted' when it was compacted since. */
+export function readContextUsage(file: string): Promise<{ used: number; model: string | null } | 'compacted' | null> {
+  return readLastFromEnd(file, (line) => (isCompaction(line) ? 'compacted' : usageOfLine(line)));
 }
 
 export interface ContextReaderOptions {
@@ -250,6 +258,8 @@ export interface ContextReaderOptions {
   /** Context windows from the configuration, by model. */
   windows?: Readonly<Record<string, number>>;
   onUsage: (sessionId: string, usage: ContextUsage) => void;
+  /** The context was compacted and nothing answered since: how full it is, is not known. */
+  onCompacted?: (sessionId: string) => void;
   /** The usage of the plan's limits, as a Codex transcript recorded it last. */
   onPlan?: (plan: PlanView) => void;
   /** Codex' session index with the names of its threads; without it, Codex sessions keep no name. */
@@ -318,7 +328,9 @@ export class ContextReader {
         if (plan && !this.stopped) this.options.onPlan?.(plan);
       } else {
         const found = await readContextUsage(checked);
-        if (found) {
+        if (found === 'compacted') {
+          if (!this.stopped) this.options.onCompacted?.(sessionId);
+        } else if (found) {
           usage = { used: found.used, size: contextWindow(found.model, found.used, this.options.windows), ...(found.model ? { model: found.model } : {}) };
         }
         const title = this.options.onName ? await readLastFromEnd(checked, claudeTitleOfLine, MAX_TITLE_READ) : null;

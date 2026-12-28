@@ -14,6 +14,12 @@ export function clock(ms: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+/** When something began: the time today, with the weekday in the last days, the day before that. */
+export function startOf(ms: number, now: number, texts: Pick<Texts, 'weekday' | 'day'>): string {
+  if (new Date(ms).toDateString() === new Date(now).toDateString()) return clock(ms);
+  return now - ms < 6 * DAY * 1000 ? `${texts.weekday(ms)} ${clock(ms)}` : texts.day(ms);
+}
+
 /** A running duration: 0:42, 12:05, 1:02:05. */
 export function duration(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));

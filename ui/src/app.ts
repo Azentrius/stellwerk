@@ -20,6 +20,7 @@ import { pickTexts } from './i18n.ts';
 import { renderMonitors } from './monitors.ts';
 import { countsOf, inOrder } from './order.ts';
 import { UPDATES_KEY, pullKey, renderPulls, renderPullsToggle } from './pulls.ts';
+import { tellApart } from './naming.ts';
 import { Pages } from './pages.ts';
 import { Home, pagesOf, waitingKeys } from './paging.ts';
 import { QueueView } from './queue.ts';
@@ -289,7 +290,7 @@ function answer(id: string, choices: number[][]): void {
 
 /** Draws everything from the last state; returns the ids of new open requests. */
 function render(): string[] {
-  const added = queue.update(state?.permissions ?? [], connected);
+  const added = queue.update(state?.permissions ?? [], connected, tellApart(state?.sessions ?? [], Date.now() + clockOffset, texts));
   if (added.length > 0) {
     decisionsLine.close();
     pullsLine.close();
@@ -309,7 +310,8 @@ function tick(): void {
   if (newReminders(state?.permissions ?? [], state?.hub.remindAfterMs ?? 0, now, reminded).length > 0) chimeAt(now);
   const isNew = (session: SessionView) => seen.isNew(session);
   const sessions = inOrder(state?.sessions ?? [], isNew);
-  renderAgents(agents, splitResting(sessions, now), { item: restingItem, button: restingButton, open: restingLine.isOpen(now) }, { items: agentItems, toggle: toggleDetails, open: (id) => openTarget({ session: id }), isNew }, now, texts);
+  const extras = tellApart(sessions, now, texts);
+  renderAgents(agents, splitResting(sessions, now), { item: restingItem, button: restingButton, open: restingLine.isOpen(now) }, { items: agentItems, toggle: toggleDetails, open: (id) => openTarget({ session: id }), isNew, extras }, now, texts);
   // With the line's button in it, the browser no longer makes the list a tab stop by itself.
   markScrolling(agents);
   agentsEmpty.hidden = sessions.length > 0;
@@ -328,7 +330,7 @@ function tick(): void {
   const pullsOpen = pullsLine.isOpen(now);
   const decisionsOpen = decisionsLine.isOpen(now);
   queue.changing(() => {
-    renderAnswers(answers, answerTaps, due, now, texts);
+    renderAnswers(answers, answerTaps, due, extras, now, texts);
     answersSection.hidden = due.length === 0;
     waitingEmpty.hidden = cards || due.length > 0;
     // While a card waits it has the column: the pull requests make way behind their line.

@@ -2,7 +2,9 @@
 // number stands at "waiting for you"; eight sessions show without scrolling, each in two lines, with its last
 // words; a session that comes to its end is newly done, on top, and says what it said last, also after the page
 // was loaded again, until somebody taps it; one that asks something in the app stands above it and is counted;
-// one that stops asking for permission is the only mode in colour. An isolated hub with a made-up token; the
+// one that stops asking for permission is the only mode in colour. Long names show in full and a state is never
+// cut; sessions of the same name are told apart in the list, on a card and among the answers; a compaction is said
+// in grey while it lasts, and the context is empty after it. An isolated hub with a made-up token; the
 // answers of GitHub and Uptime Kuma are made up here, nothing goes online. Needs the display built (npm run
 // build) and Edge.
 //
@@ -193,6 +195,76 @@ try {
   await screenshot(browser, shots, 'labels');
   const heights = [7, 8].map((n) => rowOf(s.rows, n).height);
   check(heights.every((height) => Math.abs(height - plain) < 1), `a label makes no row higher (${heights.map(Math.round).join(', ')} px, ${Math.round(plain)} without)`);
+
+  // ---------- names in full, sessions of the same name, a compaction ----------
+  const LONG = 'Import the price list from the supplier portal';
+  const twin = (n: number, body: Record<string, unknown>) => hook(hub.port, token, `twin-${n}`, { cwd: 'C:\\Projects\\shop-api', ...body });
+  await send(1, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, session_title: LONG, ...run('auto') });
+  // The worst case: a long project, the mode with a label, and newly done.
+  await send(2, { hook_event_name: 'Stop', session_title: `${LONG} again`, cwd: 'C:\\Projects\\a-project-with-quite-a-long-name', ...run('bypassPermissions') });
+  await twin(1, { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+  await twin(2, { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+  const request = twin(1, { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test' } });
+  await twin(2, { hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which list first?', options: [{ label: 'A' }, { label: 'B' }] }] } });
+  const lines = () =>
+    browser.evaluate<{ rows: Array<{ name: string; extra: string; state: string; cut: string[]; height: number; percent: string }>; card: string; answer: string; cut: string[]; count: string }>(`(() => {
+      const cutIn = (node, names) => names.filter((name) => {
+        const n = node.querySelector(name);
+        if (!n) return false;
+        const r = n.getBoundingClientRect();
+        return n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== 'inline' || r.right > node.getBoundingClientRect().right + 0.5;
+      });
+      const text = (node, name) => node.querySelector(name)?.textContent ?? '';
+      const card = document.querySelector('#queue .card');
+      const answer = [...document.querySelectorAll('#answers .answer')].find((n) => n.querySelector('.entry__name').textContent === 'shop-api');
+      return {
+        rows: [...document.querySelectorAll('#agents .agent')].map((n) => {
+          const bottom = n.querySelectorAll('.entry__line')[1];
+          const state = bottom.lastElementChild;
+          state.dataset.state = '';
+          return { name: text(n, '.entry__name'), extra: text(n, '.entry__extra'), state: state.textContent, cut: cutIn(n, ['.entry__name', '.entry__extra', '[data-state]']), height: n.getBoundingClientRect().height, percent: text(n, '.meter__value') };
+        }),
+        card: card ? text(card, '.card__extra') : '',
+        answer: answer ? text(answer, '.entry__extra') : '',
+        cut: [...(card ? cutIn(card, ['.card__extra', '.card__wait']) : []), ...(answer ? cutIn(answer, ['.entry__extra', '.az-label']) : [])],
+        count: document.querySelector('#agents-count').textContent,
+      };
+    })()`);
+  let l = await until('the long names, the twins, their card and their question show', async () => {
+    const now = await lines();
+    return now.rows.length === SESSIONS + 2 && now.card !== '' && now.answer !== '' ? now : null;
+  });
+  await screenshot(browser, shots, 'names');
+  const long = l.rows.filter((r) => r.name.startsWith(LONG));
+  check(long.length === 2 && long.every((r) => r.cut.length === 0), `long names show in full, also next to a label and a long project (${long.map((r) => r.cut.join(' ') || 'whole').join(', ')})`);
+  check(l.rows.every((r) => r.cut.length === 0 && r.state !== ''), 'no name and no state is cut');
+  check(Math.abs(long[0]!.height - plain) < 1 && Math.abs(long[1]!.height - plain) < 1, `they take no more room (${long.map((r) => Math.round(r.height)).join(', ')} px)`);
+  const twins = l.rows.filter((r) => r.name === 'shop-api').map((r) => r.extra);
+  check(twins.length === 2 && twins[0] !== '' && twins[1] !== '' && twins[0] !== twins[1], `two sessions of the same name are told apart (${twins.join(', ')})`);
+  check(l.rows.filter((r) => r.extra !== '').length === 2, 'the others have nothing behind their name');
+  check(twins.includes(l.card) && twins.includes(l.answer) && l.card !== l.answer, `the card and the question say the same of them (${l.card}, ${l.answer})`);
+  check(l.cut.length === 0, `nor is it cut there (${l.cut.join(', ') || 'whole'})`);
+
+  hub.board.setContext('overview-1', { used: 900_000, size: 1_000_000 });
+  await send(1, { hook_event_name: 'PreCompact', trigger: 'auto', session_title: LONG });
+  const compacting = /^(Compacting|Verdichtet) · \d+ s$/;
+  l = await until('the compaction shows', async () => {
+    const now = await lines();
+    return now.rows.some((r) => compacting.test(r.state)) ? now : null;
+  });
+  await screenshot(browser, shots, 'compacting');
+  const working = l.count;
+  check(l.rows.find((r) => r.name === LONG)!.percent !== '', `while it is compacted a session says so ("${l.rows.find((r) => r.name === LONG)!.state}")`);
+  check(!(await seen()).rows.find((r) => r.name === LONG)!.coloured.length, 'in grey');
+  await send(1, { hook_event_name: 'PostCompact', trigger: 'auto', compact_summary: 'x', session_title: LONG });
+  l = await until('the compaction is over', async () => {
+    const now = await lines();
+    return now.rows.some((r) => compacting.test(r.state)) ? null : now;
+  });
+  check(l.rows.find((r) => r.name === LONG)!.percent === '', 'after it the old context is gone until the next answer');
+  check(l.count === working, `and it counted as working all the while ("${l.count}")`);
+  await twin(1, { hook_event_name: 'Stop' });
+  await request;
 } finally {
   await edge?.close();
   await hub.close();

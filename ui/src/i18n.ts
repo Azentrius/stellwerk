@@ -38,6 +38,8 @@ export interface Texts {
   /** What the waiting column's title says: how many, and since when the longest waits (null: only just). */
   waitingSummary: (n: number, longest: string | null) => string;
   since: (duration: string) => string;
+  /** Behind the name of a session that shares it: since when it is known, "since 14:05". */
+  startedAt: (time: string) => string;
   pullsTitle: string;
   /** The line behind which the pull requests stand while a card is there. */
   pullsMore: (n: number) => string;
@@ -136,7 +138,12 @@ export interface Texts {
     lastTurn: string;
     stoppedBy: Record<StoppedBy, string>;
     denied: string;
+    compacted: string;
+    byHand: string;
+    byItself: string;
   };
+  /** The session's context is being compacted. */
+  compacting: string;
   /** A finished turn that was stopped, and one that left something running in the background. */
   stopped: string;
   stillRunning: string;
@@ -256,6 +263,7 @@ const en: Texts = {
     [waiting > 0 && `${waiting} waiting`, newlyDone > 0 && `${newlyDone} newly done`, working > 0 && `${working} working`].filter(Boolean).join(' · '),
   waitingSummary: (n, longest) => (longest === null ? `${n}` : n === 1 ? `1 · for ${longest}` : `${n} · longest for ${longest}`),
   since: (d) => `for ${d}`,
+  startedAt: (time) => `since ${time}`,
   pullsTitle: 'Pull requests',
   pullsMore: (n) => (n === 1 ? '1 pull request' : `${n} pull requests`),
   failed: (n) => `${n} failed`,
@@ -392,7 +400,11 @@ const en: Texts = {
     lastTurn: 'Last turn',
     stoppedBy: { user: 'stopped by you', session: 'stopped by another session', system: 'stopped by the system', unknown: 'stopped' },
     denied: 'Turned down',
+    compacted: 'Compacted',
+    byHand: 'by hand',
+    byItself: 'by itself',
   },
+  compacting: 'Compacting',
   stopped: 'Stopped',
   stillRunning: 'Done · still running',
   efforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'extra high', max: 'maximum' },
@@ -522,6 +534,7 @@ const de: Texts = {
       .join(' · '),
   waitingSummary: (n, longest) => (longest === null ? `${n}` : n === 1 ? `1 · seit ${dative(longest)}` : `${n} · am längsten seit ${dative(longest)}`),
   since: (d) => `seit ${dative(d)}`,
+  startedAt: (time) => `seit ${time}`,
   pullsTitle: 'Pull Requests',
   pullsMore: (n) => (n === 1 ? '1 Pull Request' : `${n} Pull Requests`),
   failed: (n) => `${n} fehlgeschlagen`,
@@ -658,7 +671,11 @@ const de: Texts = {
     lastTurn: 'Letzter Zug',
     stoppedBy: { user: 'von dir gestoppt', session: 'von einer anderen Sitzung gestoppt', system: 'vom System gestoppt', unknown: 'gestoppt' },
     denied: 'Abgelehnt',
+    compacted: 'Verdichtet',
+    byHand: 'von Hand',
+    byItself: 'von selbst',
   },
+  compacting: 'Verdichtet',
   stopped: 'Gestoppt',
   stillRunning: 'Fertig · läuft noch',
   efforts: { low: 'niedrig', medium: 'mittel', high: 'hoch', xhigh: 'sehr hoch', max: 'maximal' },

@@ -14,8 +14,8 @@ import { state } from './states.ts';
 import type { TapList } from './taps.ts';
 import { duration } from './time.ts';
 
-/** The sessions of waitingForAnswer (due.ts), one line each. */
-export function renderAnswers(list: HTMLElement, taps: TapList, sessions: DueSession[], now: number, texts: Texts): void {
+/** The sessions of waitingForAnswer (due.ts), one line each; `extras` tells those of the same name apart (tellApart). */
+export function renderAnswers(list: HTMLElement, taps: TapList, sessions: DueSession[], extras: ReadonlyMap<string, string>, now: number, texts: Texts): void {
   taps.render(
     list,
     sessions.map((session) => {
@@ -25,7 +25,9 @@ export function renderAnswers(list: HTMLElement, taps: TapList, sessions: DueSes
         .filter(Boolean)
         .join(' · ');
       // The same state as "waiting for you" in the agents column: a note, with the reason as its word.
-      const fresh = entry('answer entry--short', name, since, session.question ?? project, state('info', texts.waitingFor[session.waitingFor]));
+      const fresh = entry('answer entry--short', name, since, session.question ?? project, state('info', texts.waitingFor[session.waitingFor]), {
+        extra: extras.get(session.id),
+      });
       const app = providerName(session.provider, session.terminal, texts);
       return { key: session.id, fresh, tappable: session.openable, hint: texts.openIn(app) };
     }),

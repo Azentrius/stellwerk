@@ -53,7 +53,8 @@ function handler(port: number, timeout: number, url = hookUrl(port)) {
  * 2.1.335 and later); PermissionDenied what auto mode turned down by itself. Notification takes every type
  * and Elicitation (an MCP server asking the user during its tool call) is answered at once and empty, so
  * the app shows its own dialog: the hub notes in its log what it does not show, to find prompts that never
- * reach the display.
+ * reach the display. PreCompact and PostCompact tell that the context is compacted. PreCompact is one of the
+ * hooks whose answer counts (it could stop the compaction, or tell it what to keep): the hub's is always empty.
  *
  * PermissionRequest has a second group only for questions (AskUserQuestion), at an address of its own and with
  * a longer timeout. The first group gets them as well and gives them back at once; the answer of the second
@@ -74,6 +75,8 @@ export function stellwerkHooks(port: number): Record<string, HookGroup[]> {
     Stop: status(),
     Interrupt: status(),
     PermissionDenied: status(),
+    PreCompact: status(),
+    PostCompact: status(),
     SubagentStart: status(),
     SubagentStop: status(),
     SessionEnd: [{ hooks: [handler(port, SESSION_END_TIMEOUT_S)] }],

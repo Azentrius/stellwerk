@@ -121,6 +121,27 @@ test('how a session runs and how its turn ended reach the display, over HTTP', a
   assert.doesNotMatch(JSON.stringify(hub.board.view()), /secret/);
 });
 
+test('a compaction gets an empty answer, and nothing of what it is told or writes is kept', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-compact-'));
+  const sessionsFile = path.join(dir, 'sessions.json');
+  const auditFile = path.join(dir, 'audit.jsonl');
+  const { hub, port } = await startTestHub({ sessionsFile, auditFile });
+  const screen = await display(port);
+  // The answer to PreCompact could stop the compaction or tell it what to keep.
+  const before = await hook(port, { hook_event_name: 'PreCompact', trigger: 'manual', custom_instructions: 'secret wish' }).reply;
+  assert.deepEqual([before.status, before.body], [200, '']);
+  await screen.state((s) => s.sessions[0]?.compacting != null);
+  const after = await hook(port, { hook_event_name: 'PostCompact', trigger: 'manual', compact_summary: 'secret summary '.repeat(5000) }).reply;
+  assert.deepEqual([after.status, after.body], [200, '']);
+  const state = await screen.state((s) => s.sessions[0]?.compacted != null);
+  assert.deepEqual([state.sessions[0]!.compacting, state.sessions[0]!.compacted!.manual], [null, true]);
+  screen.close();
+  await hub.close();
+  assert.doesNotMatch(JSON.stringify([state, hub.board.view(), hub.board.snapshot()]), /secret/);
+  for (const name of fs.readdirSync(dir)) assert.doesNotMatch(fs.readFileSync(path.join(dir, name), 'utf8'), /secret/, name);
+  assert.ok(fs.existsSync(sessionsFile));
+});
+
 function permissionRequest(port: number, command = 'git push origin main', extra: { timeoutMs?: number } = {}) {
   return hook(port, { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command } }, extra);
 }

@@ -81,6 +81,9 @@ reachable only from the machine it runs on and only by the display it serves:
   tool's input: the questions exactly as they came, with the labels of the
   options tapped; the display names them by number, never by text, and a
   question whose form is not completely known goes to the app;
+- the hooks that only report get an empty answer, also `PreCompact`, whose answer
+  could stop a compaction or tell it what to keep; of `PostCompact` the hub drops
+  the summary of the session it carries;
 - every request is checked against `Host` (DNS rebinding);
 - nothing is allowed automatically;
 - the hub runs and ends one task: "Stellwerk hardware", with `schtasks /Run`

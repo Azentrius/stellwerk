@@ -52,6 +52,15 @@ export function state(tone: Tone, text: string, neutralIcon: IconName | null = n
   return { tone, icon: tone === 'neutral' ? neutralIcon : TONE_ICON[tone], text };
 }
 
+/** A compaction prepared in the background is over at once; only one that takes longer than this is worth a word. */
+const COMPACTING_SHOWN_AFTER_MS = 2_000;
+
+/** Whether a session's row says that its context is being compacted. What waits for somebody goes before it. */
+export function compacts(session: Pick<SessionView, 'status' | 'compacting'>, now: number): boolean {
+  if (session.status === 'permission' || session.status === 'waiting' || session.status === 'ended') return false;
+  return session.compacting !== null && now - session.compacting >= COMPACTING_SHOWN_AFTER_MS;
+}
+
 /**
  * What a session's row says about its state. In colour, as a label, only what is for somebody: a request, an
  * answer, a turn newly done (seen.ts). What works, is done, was stopped or ended stays without judgement and is

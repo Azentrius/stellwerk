@@ -1,13 +1,15 @@
 // The agents column: every session in two lines, with how full its context is in front (the percentage over a
-// thin line). On top its name (bold) and its state with how long ago; below, in grey, its project, whose agent it
-// is, and what it runs with: model, effort, mode. Colour only for what is for somebody (states.ts): a request, an
-// answer, a turn newly done; those that wait and those newly done also say their question or last words. The
-// order comes from order.ts. Sessions that ended or rest (resting.ts) make way in one line at the foot, which
-// opens on a tap. A tap on a session (or Enter or Space on it) opens its details below it: folder, model,
-// context, subagents, the tool it used last; the next closes them. When the hub knows where
-// (SessionView.openable), the details end with a button that opens the session in its app. Each session keeps
-// its element while only its content is drawn anew, and that content takes no pointer events, so a tap that
-// meets a render still reaches the session; the button takes its own and stays in place.
+// thin line). On top its name (bold), which has the line for itself, with what tells it from another of the
+// same name; below, in grey, its project and what it runs with (model, effort, mode), and at the right its
+// state with how long. Whose agent it is says the model; only where it does not, the agent's name is there.
+// Colour only for what is for somebody (states.ts): a request, an answer, a turn newly done; those that wait
+// and those newly done also say their question or last words. The order comes from order.ts. Sessions that
+// ended or rest (resting.ts) make way in one line at the foot, which opens on a tap. A tap on a session (or
+// Enter or Space on it) opens its details below it: folder, model, context, subagents, the tool it used last;
+// the next closes them. When the hub knows where (SessionView.openable), the details end with a button that
+// opens the session in its app. Each session keeps its element while only its content is drawn anew, and that
+// content takes no pointer events, so a tap that meets a render still reaches the session; the button takes its
+// own and stays in place.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -17,7 +19,7 @@ import { el, icon, label } from './dom.ts';
 import type { Texts } from './i18n.ts';
 import { meterTone } from './levels.ts';
 import { modelName, naming, providerName } from './naming.ts';
-import { modeState, sessionState } from './states.ts';
+import { compacts, modeState, sessionState, state } from './states.ts';
 import { visible } from './visible.ts';
 import { ago, elapsed } from './time.ts';
 
@@ -89,7 +91,7 @@ export function renderAgents(
   list: HTMLElement,
   sessions: { active: SessionView[]; resting: SessionView[] },
   line: { item: HTMLLIElement; button: HTMLButtonElement; open: boolean },
-  agents: { items: AgentItems; toggle: (id: string) => void; open: (id: string) => void; isNew: (session: SessionView) => boolean },
+  agents: { items: AgentItems; toggle: (id: string) => void; open: (id: string) => void; isNew: (session: SessionView) => boolean; extras: ReadonlyMap<string, string> },
   now: number,
   texts: Texts,
 ): void {
@@ -107,7 +109,7 @@ export function renderAgents(
   const fill = (session: SessionView) => {
     const item = agents.items.item(session.id, agents.toggle);
     const open = agents.items.open.has(session.id);
-    const fresh = agentEntry(session, agents.isNew(session), open, now, texts);
+    const fresh = agentEntry(session, agents.extras.get(session.id) ?? '', agents.isNew(session), open, now, texts);
     item.className = `${fresh.className} agent--tappable`;
     item.title = fresh.title;
     item.setAttribute('aria-expanded', String(open));
@@ -150,6 +152,7 @@ function agentDetails(session: SessionView, now: number, texts: Texts): HTMLDLis
     texts.details.context,
     usage ? texts.details.contextOf(texts.number(usage.used / 1000, 0), texts.number(usage.size / 1000, 0), texts.number(contextPercent(usage) ?? 0, 0)) : texts.details.unknown,
   );
+  if (session.compacted) row(texts.details.compacted, `${ago(now - session.compacted.at, texts)} · ${session.compacted.manual ? texts.details.byHand : texts.details.byItself}`);
   row(texts.details.subagents, texts.number(session.subagents, 0));
   if (session.background > 0) row(texts.details.background, texts.details.stillRunning(session.background));
   if (session.stopped) row(texts.details.lastTurn, texts.details.stoppedBy[session.stopped]);
@@ -159,12 +162,14 @@ function agentDetails(session: SessionView, now: number, texts: Texts): HTMLDLis
   return list;
 }
 
-function agentEntry(session: SessionView, newlyDone: boolean, open: boolean, now: number, texts: Texts): HTMLLIElement {
+function agentEntry(session: SessionView, extra: string, newlyDone: boolean, open: boolean, now: number, texts: Texts): HTMLLIElement {
   const { name, project } = naming(session.project, session.title, session.id);
   const item = el('li', `entry agent agent--${session.status} entry--meter`);
   item.title = visible(session.cwd);
   const top = el('span', 'entry__line');
-  top.append(el('span', 'entry__name', name), stateNode(session, newlyDone, now, texts));
+  top.append(el('span', 'entry__name', name));
+  // The folder may be what the line below says as the project.
+  if (extra && extra !== project) top.append(el('span', 'entry__extra', extra));
   const bottom = el('span', 'entry__line');
   bottom.append(el('span', 'entry__details', runsWith(session, project, texts)));
   const mode = modeState(session.mode, texts);
@@ -173,6 +178,7 @@ function agentEntry(session: SessionView, newlyDone: boolean, open: boolean, now
     node.title = texts.modes[session.mode].long;
     bottom.append(node);
   }
+  bottom.append(stateNode(session, newlyDone, now, texts));
   item.append(contextMeter(session.context, texts), top, bottom);
   const words = wordsOf(session, newlyDone, open);
   if (words) {
@@ -182,20 +188,29 @@ function agentEntry(session: SessionView, newlyDone: boolean, open: boolean, now
   return item;
 }
 
-/** The state with how long: what waits since it does, what is newly done since its end, the others since their last event. */
+/**
+ * The state with how long: what waits since it does, what is newly done since its end, a compaction since it
+ * began, the others since their last event.
+ */
 function stateNode(session: SessionView, newlyDone: boolean, now: number, texts: Texts): HTMLSpanElement {
-  const shown = sessionState(session, newlyDone, texts);
+  const compacting = compacts(session, now);
+  const shown = compacting ? state('neutral', texts.compacting) : sessionState(session, newlyDone, texts);
   const waits = session.status === 'permission' || session.status === 'waiting';
-  const since = (waits ? session.since : newlyDone ? session.finishedAt : null) ?? session.lastActivity;
+  const since = (waits ? session.since : compacting ? session.compacting : newlyDone ? session.finishedAt : null) ?? session.lastActivity;
   const text = `${shown.text} · ${elapsed(now - since, texts)}`;
   return shown.tone === 'neutral' ? el('span', 'agent__state', text) : label({ ...shown, text });
 }
 
-/** The second line: the project, whose agent, its subagents, the model, the effort and the mode, as far as known. */
+/**
+ * The second line: the project, whose agent, its subagents, the model, the effort and the mode, as far as known.
+ * A model with a name of its own ("Opus 5.6") says that it is Claude.
+ */
 function runsWith(session: SessionView, project: string, texts: Texts): string {
-  const parts = [project, providerName(session.provider, session.terminal, texts), session.subagents > 0 ? texts.subagents(session.subagents) : ''];
+  const model = session.model && session.status !== 'ended' ? modelName(session.model) : '';
+  const said = session.provider === 'claude' && model !== '' && model !== session.model;
+  const parts = [project, said ? '' : providerName(session.provider, session.terminal, texts), session.subagents > 0 ? texts.subagents(session.subagents) : ''];
   if (session.status !== 'ended') {
-    parts.push(session.model ? modelName(session.model) : '', session.effort ? effortName(session.effort, texts) : '');
+    parts.push(model, session.effort ? effortName(session.effort, texts) : '');
     // The mode that has a label of its own is not said twice; asking is the normal case.
     if (session.mode && session.mode !== 'default' && modeState(session.mode, texts) === null) parts.push(texts.modes[session.mode].short);
   }

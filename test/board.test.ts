@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
   Board,
+  COMPACTING_MAX_MS,
   ENDED_VISIBLE_MS,
   IDLE_FORGET_MS,
   MAX_QUESTION,
@@ -817,8 +818,8 @@ describe('over a restart of the hub', () => {
     board.apply({ ...event('SessionEnd', { reason: 'other' }), session_id: 'gone' } as HookEvent, 1300);
     const snapshot = board.snapshot();
     assert.deepEqual(snapshot, [
-      { id: SESSION, provider: 'claude', cwd: CWD, title: 'Fix the login', project: null, context: null, window: null, appSession: null, lastActivity: 1100 },
-      { id: 'other', provider: 'claude', cwd: CWD, title: null, project: null, context: null, window: null, appSession: null, lastActivity: 1200 },
+      { id: SESSION, provider: 'claude', cwd: CWD, title: 'Fix the login', project: null, context: null, window: null, appSession: null, startedAt: 1000, lastActivity: 1100 },
+      { id: 'other', provider: 'claude', cwd: CWD, title: null, project: null, context: null, window: null, appSession: null, startedAt: 1200, lastActivity: 1200 },
     ]);
     assert.doesNotMatch(JSON.stringify(snapshot), /secret prompt|contrast|git push/);
     const again = new Board();
@@ -943,6 +944,97 @@ describe('How a turn ended', () => {
     assert.deepEqual(board.apply(event('PermissionDenied', { tool_name: 'Bash' }), 2), []);
     const session = board.view().sessions[0]!;
     assert.deepEqual([session.status, session.denied], ['working', { name: 'Bash', at: 2 }]);
+  });
+});
+
+describe('A compaction', () => {
+  const usage = { used: 300_000, size: 1_000_000, model: 'claude-opus-5-6' };
+  const seen = (board: Board) => { const s = board.view().sessions[0]!; return [s.status, s.compacting, s.compacted, s.context?.used ?? null]; };
+
+  test('in the middle of a turn: shown while it runs, then the context is unknown until the next answer', () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.setContext(SESSION, usage);
+    board.apply(event('PreCompact', { trigger: 'auto' }), 10);
+    assert.deepEqual(seen(board), ['working', 10, null, 300_000]);
+    board.apply(event('PostToolUse', { tool_name: 'Read', agent_id: 'a1' }), 20);
+    assert.deepEqual(seen(board), ['working', 10, null, 300_000], 'a subagent at work does not end it');
+    board.apply(event('PostCompact', { trigger: 'auto' }), 90);
+    assert.deepEqual(seen(board), ['working', null, { at: 90, manual: false }, null]);
+    board.setContext(SESSION, { ...usage, used: 60_000 });
+    assert.deepEqual(seen(board), ['working', null, { at: 90, manual: false }, 60_000]);
+  });
+
+  test('by hand after a turn: the session stays done, and is not newly done once more', () => {
+    for (const prompt of [false, true]) {
+      const board = new Board();
+      board.apply(event('Stop', { last_assistant_message: 'All tests pass.' }), 5);
+      assert.equal(board.view().sessions[0]!.finishedAt, 5);
+      // Should the command itself be reported as a prompt, nothing would come after it.
+      if (prompt) board.apply(event('UserPromptSubmit'), 9);
+      board.apply(event('PreCompact', { trigger: 'manual' }), 10);
+      assert.deepEqual(seen(board).slice(0, 2), ['done', 10]);
+      board.apply(event('PostCompact', { trigger: 'manual' }), 90);
+      assert.deepEqual(seen(board), ['done', null, { at: 90, manual: true }, null]);
+      assert.equal(board.view().sessions[0]!.finishedAt, null);
+    }
+  });
+
+  test('a question that is open stays open', () => {
+    const board = new Board();
+    board.apply(event('PostToolUse', { tool_name: WRAP_UP_TOOL, tool_input: { ask: 'Shall I go on?' } }), 1);
+    board.apply(event('Stop'), 2);
+    board.apply(event('PreCompact', { trigger: 'manual' }), 3);
+    board.apply(event('PostCompact', { trigger: 'manual' }), 80);
+    const session = board.view().sessions[0]!;
+    assert.deepEqual([session.status, session.waitingFor, session.question], ['waiting', 'question', 'Shall I go on?']);
+  });
+
+  test("called off, it ends with whatever the main agent reports next, or after a while", () => {
+    for (const next of ['Interrupt', 'UserPromptSubmit', 'Notification', 'SessionEnd']) {
+      const board = new Board();
+      board.apply(event('PreCompact', { trigger: 'manual' }), 1);
+      board.apply(event(next, { notification_type: 'idle_prompt' }), 2);
+      assert.deepEqual(seen(board).slice(1, 3), [null, null], next);
+    }
+    const board = new Board();
+    board.apply(event('PreCompact', { trigger: 'manual' }), 1);
+    assert.equal(board.sweep(COMPACTING_MAX_MS), false);
+    assert.equal(board.sweep(1 + COMPACTING_MAX_MS), true);
+    assert.deepEqual(seen(board).slice(0, 2), ['done', null]);
+  });
+
+  test("a subagent's says nothing about the session", () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.setContext(SESSION, usage);
+    board.apply(event('PreCompact', { trigger: 'auto', agent_id: 'a1' }), 2);
+    board.apply(event('PostCompact', { trigger: 'auto', agent_id: 'a1' }), 3);
+    assert.deepEqual(seen(board), ['working', null, null, 300_000]);
+  });
+
+  test('found in the transcript, it makes the context unknown', () => {
+    const board = new Board();
+    assert.equal(board.forgetContext(SESSION), false, 'no session yet');
+    board.apply(event('UserPromptSubmit'), 1);
+    board.setContext(SESSION, usage);
+    assert.equal(board.forgetContext(SESSION), true);
+    assert.equal(board.forgetContext(SESSION), false, 'once');
+    assert.equal(board.view().sessions[0]!.context, null);
+  });
+});
+
+describe('Since when a session is known', () => {
+  test('from its first event on, also over a restart of the hub; unknown for one remembered without it', () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1000);
+    board.apply(event('Stop'), 5000);
+    assert.equal(board.view().sessions[0]!.startedAt, 1000);
+    const again = new Board();
+    const [remembered] = board.snapshot();
+    again.restore([remembered!, { ...remembered!, id: 'older', startedAt: undefined }], 6000);
+    again.apply(event('UserPromptSubmit'), 7000);
+    assert.deepEqual(again.view().sessions.map((s) => [s.id, s.startedAt]), [[SESSION, 1000], ['older', null]]);
   });
 });
 

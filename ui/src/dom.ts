@@ -86,7 +86,7 @@ export function alert(problem: Problem): HTMLDivElement {
 /**
  * An entry of the agents, answers and pull request lists: the name in bold and a time on top, the details
  * and the state below. With `entry--short` the stylesheet puts it all in one line. With `iconOnly` the
- * state is only its icon, in front of the name.
+ * state is only its icon, in front of the name. `extra` stands behind the name and is never cut.
  */
 export function entry(
   className: string,
@@ -94,11 +94,11 @@ export function entry(
   time: string,
   details: string,
   state: State,
-  { iconOnly = false } = {},
+  { iconOnly = false, extra = '' } = {},
 ): HTMLLIElement {
   const item = el('li', `entry ${className}`);
   const top = el('span', 'entry__line');
-  top.append(el('span', 'entry__name', name), el('span', 'entry__time', time));
+  top.append(el('span', 'entry__name', name), ...(extra ? [el('span', 'entry__extra', extra)] : []), el('span', 'entry__time', time));
   const bottom = el('span', 'entry__line');
   bottom.append(el('span', 'entry__details', details));
   if (iconOnly) item.append(stateIcon(state));

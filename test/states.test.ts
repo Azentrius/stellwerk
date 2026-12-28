@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ChecksState, SessionStatus, SessionView } from '../src/shared/protocol.js';
 import { pickTexts } from '../ui/src/i18n.ts';
-import { ago, elapsed } from '../ui/src/time.ts';
+import { ago, clock, elapsed } from '../ui/src/time.ts';
 import { ICONS } from '../ui/src/icons.ts';
-import { modelName, naming, providerName } from '../ui/src/naming.ts';
-import { checksState, failingFor, hubState, modeState, monitorState, sessionState, state, type State } from '../ui/src/states.ts';
+import { modelName, naming, providerName, tellApart } from '../ui/src/naming.ts';
+import { checksState, compacts, failingFor, hubState, modeState, monitorState, sessionState, state, type State } from '../ui/src/states.ts';
 
 const languages = ['en', 'de'].map((lang) => pickTexts([lang]).texts);
 const en = languages[0]!;
@@ -143,6 +143,34 @@ test('a session is named by its title over its project; a chat without a project
   assert.deepEqual(naming('Azentrius', null, 'abc12345xyz'), { name: 'Azentrius', project: '' }, 'no title yet: the project');
   assert.deepEqual(naming('', 'Webseite prüfen', 'abc12345xyz'), { name: 'Webseite prüfen', project: '' }, 'kept without a project');
   assert.deepEqual(naming('', null, 'abc12345xyz'), { name: 'abc12345', project: '' }, 'nothing known: the start of the id');
+});
+
+test('sessions of the same name are told apart, by their folder or since when they are known; others need nothing', () => {
+  const noon = new Date(2026, 11, 28, 12).getTime();
+  const one = (id: string, title: string | null, folder: string, startedAt: number | null) => ({ id, title, project: folder, cwd: `C:\\Projects\\${folder}`, startedAt });
+  const apart = (...sessions: Array<ReturnType<typeof one>>) => Object.fromEntries(tellApart(sessions, noon, en));
+  const hour = 3_600_000;
+  assert.deepEqual(apart(one('a', 'Import', 'shop', noon), one('b', 'Export', 'shop', noon)), {}, 'different names');
+  assert.deepEqual(apart(one('a', 'Import', 'shop', noon), one('b', 'Import', 'pipeline', noon)), { a: 'shop', b: 'pipeline' });
+  assert.deepEqual(apart(one('a', null, 'shop', noon - 2 * hour), one('b', null, 'shop', noon - hour)), { a: 'since 10:00', b: 'since 11:00' });
+  assert.deepEqual(apart(one('a', null, 'shop', noon - hour), one('b', 'shop', 'other', noon)), { a: 'since 11:00', b: 'other' }, 'the name is not said twice');
+  assert.deepEqual(
+    apart(one('a', null, 'shop', noon - 48 * hour), one('b', null, 'shop', noon - 240 * hour), one('c', null, 'shop', noon)),
+    { a: `since ${en.weekday(noon - 48 * hour)} ${clock(noon)}`, b: `since ${en.day(noon - 240 * hour)}`, c: 'since 12:00' },
+  );
+  // Known since the same minute, or since nobody knows when: the end of the id, whose start Codex' sessions share.
+  assert.deepEqual(apart(one('019a77c2-1111', null, 'shop', noon), one('019a77c2-2222', null, 'shop', noon + 5_000), one('019a77c2-3333', null, 'shop', null)), {
+    '019a77c2-1111': '1111',
+    '019a77c2-2222': '2222',
+    '019a77c2-3333': '3333',
+  });
+  assert.equal(tellApart([one('a', null, 'shop', noon), one('b', null, 'shop', noon - hour)], noon, languages[1]!).get('b'), 'seit 11:00');
+});
+
+test('a compaction is said once it lasts, and never in place of what waits for somebody', () => {
+  const at = (status: SessionStatus, compacting: number | null, now: number) => compacts({ status, compacting }, now);
+  assert.deepEqual([at('working', 1000, 2999), at('working', 1000, 3000), at('done', 1000, 3000), at('working', null, 3000)], [false, true, true, false]);
+  assert.deepEqual([at('permission', 1000, 9000), at('waiting', 1000, 9000), at('ended', 1000, 9000)], [false, false, false]);
 });
 
 test("whose agent: the provider's name, and Codex CLI for Codex' command line, whose cards say the terminal", () => {

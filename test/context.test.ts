@@ -71,6 +71,35 @@ test('it is read from the end of the transcript, also across long lines', async 
   assert.equal(await readContextUsage(t.file('b.jsonl', [prompt('hi')])), null);
 });
 
+const boundary = (extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', compactMetadata: { trigger: 'manual', preTokens: 300_000, postTokens: 28_000 }, ...extra });
+
+test('after a compaction the last usage no longer counts, until the next answer', async () => {
+  const t = transcripts();
+  const before = answer({ input_tokens: 1, cache_read_input_tokens: 300_000 });
+  assert.equal(await readContextUsage(t.file('a.jsonl', [before, boundary(), prompt('the summary')])), 'compacted');
+  assert.deepEqual(await readContextUsage(t.file('b.jsonl', [before, boundary(), prompt('go on'), answer({ input_tokens: 60_000 })])), { used: 60_000, model: 'claude-opus-5-5' });
+  // What the desktop app writes behind it: the summary, the command and its output, and lines of its own.
+  const behind = [
+    JSON.stringify({ type: 'data-flow-records' }),
+    JSON.stringify({ type: 'user', isCompactSummary: true, message: { role: 'user', content: 'the summary' } }),
+    prompt('<command-name>/compact</command-name>'),
+    prompt('<local-command-stdout>Compacted PreCompact [http://127.0.0.1:4780/hooks/claude-code] completed successfully</local-command-stdout>'),
+    JSON.stringify({ type: 'attachment' }),
+    JSON.stringify({ type: 'last-prompt' }),
+  ];
+  assert.equal(await readContextUsage(t.file('e.jsonl', [before, boundary({ isSidechain: false }), ...behind])), 'compacted');
+  // Neither a subagent's compaction nor a text about one.
+  const other = [boundary({ isSidechain: true }), prompt('"type":"system","subtype":"compact_boundary"'), JSON.stringify({ type: 'user', subtype: 'compact_boundary' })];
+  assert.deepEqual(await readContextUsage(t.file('c.jsonl', [before, ...other])), { used: 300_001, model: 'claude-opus-5-5' });
+
+  const told: string[] = [];
+  const reader = new ContextReader({ root: t.root, onUsage: () => told.push('usage'), onCompacted: (id) => told.push(id) });
+  assert.equal(await reader.read('s1', t.file('d.jsonl', [before, boundary()])), null);
+  assert.deepEqual(told, ['s1']);
+  reader.stop();
+});
+
 test('only transcripts in the transcripts folder are read', async () => {
   const t = transcripts();
   const inside = t.file('session.jsonl', [answer({ input_tokens: 1 })]);
