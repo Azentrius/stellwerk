@@ -6,6 +6,7 @@
 import type {
   CalendarProblem,
   ChecksState,
+  Failure,
   GitHubProblem,
   HardwareProblem,
   OpenedIn,
@@ -34,7 +35,7 @@ export interface Texts {
   /** A turn that came to its end and that nobody has looked at yet. */
   newlyDone: string;
   /** What the agents' title says: how many wait, are newly done and work; what is none is left out. */
-  agentsSummary: (counts: { waiting: number; newlyDone: number; working: number }) => string;
+  agentsSummary: (counts: { waiting: number; failed: number; newlyDone: number; working: number }) => string;
   /** What the waiting column's title says: how many, and since when the longest waits (null: only just). */
   waitingSummary: (n: number, longest: string | null) => string;
   since: (duration: string) => string;
@@ -144,6 +145,8 @@ export interface Texts {
   };
   /** The session's context is being compacted. */
   compacting: string;
+  /** A turn that ended at an error, by why; the hub's own kinds, never the app's message. */
+  failures: Record<Failure, string>;
   /** A finished turn that was stopped, and one that left something running in the background. */
   stopped: string;
   stillRunning: string;
@@ -259,8 +262,8 @@ const en: Texts = {
     permission: 'Permission',
   },
   newlyDone: 'Newly done',
-  agentsSummary: ({ waiting, newlyDone, working }) =>
-    [waiting > 0 && `${waiting} waiting`, newlyDone > 0 && `${newlyDone} newly done`, working > 0 && `${working} working`].filter(Boolean).join(' · '),
+  agentsSummary: ({ waiting, failed, newlyDone, working }) =>
+    [waiting > 0 && `${waiting} waiting`, failed > 0 && (failed === 1 ? '1 error' : `${failed} errors`), newlyDone > 0 && `${newlyDone} newly done`, working > 0 && `${working} working`].filter(Boolean).join(' · '),
   waitingSummary: (n, longest) => (longest === null ? `${n}` : n === 1 ? `1 · for ${longest}` : `${n} · longest for ${longest}`),
   since: (d) => `for ${d}`,
   startedAt: (time) => `since ${time}`,
@@ -405,6 +408,15 @@ const en: Texts = {
     byItself: 'by itself',
   },
   compacting: 'Compacting',
+  failures: {
+    limit: 'Error: limit reached',
+    provider: 'Error: problem at the provider',
+    'sign-in': 'Error: check the sign-in',
+    billing: 'Error: check the billing',
+    model: 'Error: model not found',
+    'too-long': 'Error: answer too long',
+    other: 'Error',
+  },
   stopped: 'Stopped',
   stillRunning: 'Done · still running',
   efforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'extra high', max: 'maximum' },
@@ -524,9 +536,10 @@ const de: Texts = {
     permission: 'Freigabe',
   },
   newlyDone: 'Neu fertig',
-  agentsSummary: ({ waiting, newlyDone, working }) =>
+  agentsSummary: ({ waiting, failed, newlyDone, working }) =>
     [
       waiting > 0 && (waiting === 1 ? '1 wartet' : `${waiting} warten`),
+      failed > 0 && `${failed} Fehler`,
       newlyDone > 0 && `${newlyDone} neu fertig`,
       working > 0 && (working === 1 ? '1 arbeitet' : `${working} arbeiten`),
     ]
@@ -676,6 +689,15 @@ const de: Texts = {
     byItself: 'von selbst',
   },
   compacting: 'Verdichtet',
+  failures: {
+    limit: 'Fehler: Limit erreicht',
+    provider: 'Fehler: Störung beim Anbieter',
+    'sign-in': 'Fehler: Anmeldung prüfen',
+    billing: 'Fehler: Abrechnung prüfen',
+    model: 'Fehler: Modell nicht gefunden',
+    'too-long': 'Fehler: Antwort zu lang',
+    other: 'Fehler',
+  },
   stopped: 'Gestoppt',
   stillRunning: 'Fertig · läuft noch',
   efforts: { low: 'niedrig', medium: 'mittel', high: 'hoch', xhigh: 'sehr hoch', max: 'maximal' },

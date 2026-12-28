@@ -21,9 +21,15 @@ test('done and unknown sessions rest after a while without an event, one that en
     session('unknown', 'unknown', 3 * REST_AFTER_MS),
     session('ended', 'ended', 0),
   ];
-  const { active, resting } = splitResting(sessions, NOW);
+  const { active, resting } = splitResting(sessions, NOW, () => true);
   assert.deepEqual(active.map((s) => s.id), ['working', 'waiting', 'asking', 'done now']);
   assert.deepEqual(resting.map((s) => s.id), ['done long', 'unknown', 'ended']);
+});
+
+test('one that ended at an error rests only after somebody looked at it', () => {
+  const failed = { ...session('failed', 'done', 9 * REST_AFTER_MS), failed: 'limit' } as SessionView;
+  assert.deepEqual(splitResting([failed], NOW, () => true).resting, []);
+  assert.deepEqual(splitResting([failed], NOW, () => false).resting, [failed]);
 });
 
 test('the line opens on a tap and closes on the next, or by itself a while after the last touch', () => {

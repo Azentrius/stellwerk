@@ -28,7 +28,7 @@ node tools/check-browser.ts    # in a real Edge (after the build): the display's
 node tools/check-monitors.ts   # many failing monitors scroll to the last one
 node tools/check-columns.ts    # the agents and the waiting column, a card far down
 node tools/check-cards.ts      # permission cards: every tool, buttons in view, Allow waits for the end
-node tools/check-overview.ts   # at a glance: no colour while nothing needs you, newly done, last words
+node tools/check-overview.ts   # at a glance: no colour while nothing needs you, newly done, errors, last words
 node tools/check-questions.ts  # questions: all of them readable, picked by finger and keys, what is sent
 node tools/check-quiet.ts      # the display at rest: dims, what wakes it
 node tools/check-screens.ts    # the pages: swipe, tabs, arrow keys, back to the first for a new request

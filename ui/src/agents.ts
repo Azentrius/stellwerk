@@ -4,12 +4,12 @@
 // line whose percentage shows from 80 % on.
 // What the icon means and everything else stands in its details, which a tap opens: the state in words, the
 // project, the agent with model and effort, the mode, the context, the folder and the tool it used last; the
-// next tap closes them. Colour only for what is for somebody: a request, an answer, a turn newly done; those
-// that wait and those newly done also say their question or last words. The order comes from order.ts. Sessions
-// that ended or rest (resting.ts) make way in one line at the foot, which opens on a tap. When the hub knows
-// where (SessionView.openable), the details end with a button that opens the session in its app. Each session
-// keeps its element while only its content is drawn anew, and that content takes no pointer events, so a tap
-// that meets a render still reaches the session; the button takes its own and stays in place.
+// next tap closes them. Colour only for what is for somebody: a request, an answer, a turn that ended at an error or
+// is newly done; those that wait and those newly done also say their question or last words, and an error its kind.
+// The order comes from order.ts. Sessions that ended or rest (resting.ts) make way in one line at the foot, which
+// opens on a tap. When the hub knows where (SessionView.openable), the details end with a button that opens the
+// session in its app. Each session keeps its element while only its content is drawn anew, and that content takes no
+// pointer events, so a tap that meets a render still reaches the session; the button takes its own and stays in place.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -190,27 +190,32 @@ function agentEntry(session: SessionView, extra: string, newlyDone: boolean, ope
   // Empty it would still take the gap in front of it from the name.
   if (aside.childElementCount > 0) line.append(aside);
   item.append(stateIcon(shown), line, contextMeter(session.context, texts));
-  const words = wordsOf(session, newlyDone, open);
+  const words = wordsOf(session, newlyDone, open, texts);
   if (words) item.append(el('span', open ? 'agent__words agent__words--whole' : 'agent__words', words));
   return item;
 }
 
 /**
- * The state and since when: what waits since it does, what is newly done since its end, a compaction since it
- * began, the others since their last event.
+ * The state and since when: what waits since it does, what is newly done or ended at an error since then, a compaction
+ * since it began, the others since their last event.
  */
 function stateOf(session: SessionView, newlyDone: boolean, now: number, texts: Texts): { shown: State; since: number } {
   const compacting = compacts(session, now);
   const waits = session.status === 'permission' || session.status === 'waiting';
   return {
     shown: compacting ? state('neutral', texts.compacting, 'exchange-alt') : sessionState(session, newlyDone, texts),
-    since: (waits ? session.since : compacting ? session.compacting : newlyDone ? session.finishedAt : null) ?? session.lastActivity,
+    since: (waits ? session.since : compacting ? session.compacting : newlyDone || session.failed ? session.finishedAt : null) ?? session.lastActivity,
   };
 }
 
-/** What the session says: its question, or the last words of its turn while it waits, is newly done or opened. */
-function wordsOf(session: SessionView, newlyDone: boolean, open: boolean): string | null {
+/**
+ * What the session says: its question, or the last words of its turn while it waits, is newly done or opened; of a
+ * turn that ended at an error why, and opened the app's message.
+ */
+function wordsOf(session: SessionView, newlyDone: boolean, open: boolean, texts: Texts): string | null {
   if (session.status === 'waiting') return session.question ?? session.lastWords;
+  // The app's own message is text from outside, so the row says the kind of error in the display's words.
+  if (session.failed && !open) return newlyDone ? texts.failures[session.failed] : null;
   return newlyDone || open ? session.lastWords : null;
 }
 

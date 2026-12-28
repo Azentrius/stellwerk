@@ -10,12 +10,15 @@ import type { SessionView } from '../../src/shared/protocol.js';
 /** A session done or unknown rests after this long without an event; one that ended rests at once. */
 export const REST_AFTER_MS = 30 * 60_000;
 
-/** The sessions that stand on their own, and those at rest; each in the order the hub gave them. */
-export function splitResting(sessions: SessionView[], now: number): { active: SessionView[]; resting: SessionView[] } {
+/**
+ * The sessions that stand on their own, and those at rest; each in the order the hub gave them. One that ended at an
+ * error does not rest before somebody looked at it (`isNew`, seen.ts).
+ */
+export function splitResting(sessions: SessionView[], now: number, isNew: (session: SessionView) => boolean): { active: SessionView[]; resting: SessionView[] } {
   const active: SessionView[] = [];
   const resting: SessionView[] = [];
   for (const session of sessions) {
-    const rests = session.status === 'ended' || ((session.status === 'done' || session.status === 'unknown') && now - session.lastActivity >= REST_AFTER_MS);
+    const rests = session.status === 'ended' || ((session.status === 'done' || session.status === 'unknown') && now - session.lastActivity >= REST_AFTER_MS && !(session.failed && isNew(session)));
     (rests ? resting : active).push(session);
   }
   return { active, resting };

@@ -49,8 +49,8 @@ function handler(port: number, timeout: number, url = hookUrl(port)) {
 /**
  * The hooks, by event. There is no SessionStart hook: that event takes no HTTP hooks, and a session
  * appears with its first event instead. PostToolUse and PostToolUseFailure tell the display that a
- * request was allowed in the app; Interrupt that a turn was stopped, after which no Stop comes (Claude Code
- * 2.1.335 and later); PermissionDenied what auto mode turned down by itself. Notification takes every type
+ * request was allowed in the app; StopFailure that a turn ended at an error and Interrupt that it was stopped (Claude
+ * Code 2.1.335 and later), after which no Stop comes; PermissionDenied what auto mode turned down by itself. Notification takes every type
  * and Elicitation (an MCP server asking the user during its tool call) is answered at once and empty, so
  * the app shows its own dialog: the hub notes in its log what it does not show, to find prompts that never
  * reach the display. PreCompact and PostCompact tell that the context is compacted. PreCompact is one of the
@@ -73,6 +73,7 @@ export function stellwerkHooks(port: number): Record<string, HookGroup[]> {
     PostToolUse: status(),
     PostToolUseFailure: status(),
     Stop: status(),
+    StopFailure: status(),
     Interrupt: status(),
     PermissionDenied: status(),
     PreCompact: status(),

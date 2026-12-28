@@ -10,7 +10,7 @@ import { countsOf, inOrder } from '../ui/src/order.ts';
 import { Seen } from '../ui/src/seen.ts';
 
 const session = (id: string, status: SessionView['status'], extra: Partial<SessionView> = {}) =>
-  ({ id, status, since: 0, finishedAt: status === 'done' ? 10 : null, background: 0, lastActivity: 0, ...extra }) as SessionView;
+  ({ id, status, since: 0, finishedAt: status === 'done' ? 10 : null, background: 0, failed: null, lastActivity: 0, ...extra }) as SessionView;
 
 function storage(value: string | null = null) {
   const store = { value, read: () => store.value, write: (next: string) => void (store.value = next) };
@@ -38,6 +38,19 @@ describe('newly done', () => {
     assert.equal(seen.isNew(old), false, 'nothing is new before the first state');
     seen.update([old]);
     assert.equal(seen.isNew(old), false);
+  });
+
+  test('an error is new until somebody looks, also on a display that remembers nothing', () => {
+    const store = storage();
+    const failed = session('a', 'done', { failed: 'limit' });
+    const seen = new Seen(store);
+    seen.update([failed, session('b', 'done')]);
+    assert.equal(seen.isNew(failed), true);
+    seen.look(failed);
+    assert.equal(seen.isNew(failed), false);
+    const reloaded = new Seen(store);
+    reloaded.update([failed]);
+    assert.equal(reloaded.isNew(failed), false, 'nor after a reload');
   });
 
   test('a reload keeps what is new and what was seen; broken storage counts as none', () => {
@@ -70,13 +83,15 @@ describe('newly done', () => {
 describe('the order of the agents', () => {
   const isNew = (s: SessionView) => s.id.startsWith('new');
 
-  test('a permission, an answer, newly done, working, done; within each what has been so the longest first', () => {
+  test('a permission, an answer, an error, newly done, working, done; within each what has been so the longest first', () => {
     const sessions = [
       session('done old', 'done', { lastActivity: 1 }),
       session('done late', 'done', { lastActivity: 9 }),
       session('works since 3', 'working', { since: 3, lastActivity: 3 }),
       session('works since 1', 'working', { since: 1, lastActivity: 99 }),
       session('new', 'done', { since: 7 }),
+      session('new error', 'done', { since: 8, failed: 'provider' }),
+      session('known error', 'done', { failed: 'provider', lastActivity: 5 }),
       session('asks since 6', 'waiting', { since: 6 }),
       session('asks since 2', 'waiting', { since: 2 }),
       session('permission', 'permission', { since: 8 }),
@@ -85,9 +100,9 @@ describe('the order of the agents', () => {
     ];
     assert.deepEqual(
       inOrder(sessions, isNew).map((s) => s.id),
-      ['permission', 'asks since 2', 'asks since 6', 'new', 'works since 1', 'works since 3', 'done late', 'done old', 'unknown', 'ended'],
+      ['permission', 'asks since 2', 'asks since 6', 'new error', 'new', 'works since 1', 'works since 3', 'done late', 'known error', 'done old', 'unknown', 'ended'],
     );
-    assert.deepEqual(countsOf(sessions, isNew), { waiting: 3, newlyDone: 1, working: 2 });
+    assert.deepEqual(countsOf(sessions, isNew), { waiting: 3, failed: 1, newlyDone: 1, working: 2 });
   });
 
   test('since when the longest of all that waits does: open requests and answers due in the app', () => {

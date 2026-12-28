@@ -71,14 +71,16 @@ const STATUS_ICON: Record<'working' | 'done' | 'unknown' | 'ended', IconName> = 
 
 /**
  * What a session's row says about its state. In colour only what is for somebody: a request, an answer, a turn
- * newly done (seen.ts). What works, is done, was stopped or ended stays without judgement, each with an icon of
- * its own, as the row has no word. A turn that is done says how it ended, when there is more to say.
+ * that ended at an error or is newly done, until somebody looked (`isNew`, seen.ts). What works, is done, was stopped
+ * or ended stays without judgement, each with an icon of its own, as the row has no word; so does an error once it is
+ * known. A turn that is done says how it ended, when there is more to say.
  */
-export function sessionState(session: Pick<SessionView, 'status' | 'waitingFor' | 'stopped' | 'background'>, newlyDone: boolean, texts: Texts): State {
+export function sessionState(session: Pick<SessionView, 'status' | 'waitingFor' | 'stopped' | 'failed' | 'background'>, isNew: boolean, texts: Texts): State {
   const { status } = session;
   if (status === 'waiting') return state('info', texts.waitingFor[session.waitingFor ?? 'question']);
   if (status === 'permission') return state('warning', texts.waitingFor.permission);
-  if (newlyDone) return state('success', texts.newlyDone);
+  if (status === 'done' && session.failed) return isNew ? state('danger', texts.failures[session.failed]) : state('neutral', texts.failures[session.failed], 'ban');
+  if (isNew) return state('success', texts.newlyDone);
   if (status === 'done' && session.stopped) return state('neutral', texts.stopped, 'stop');
   if (status === 'done' && session.background > 0) return state('neutral', texts.stillRunning, 'clock');
   return state('neutral', texts.status[status], STATUS_ICON[status]);

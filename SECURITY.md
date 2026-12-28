@@ -83,7 +83,8 @@ reachable only from the machine it runs on and only by the display it serves:
   question whose form is not completely known goes to the app;
 - the hooks that only report get an empty answer, also `PreCompact`, whose answer
   could stop a compaction or tell it what to keep; of `PostCompact` the hub drops
-  the summary of the session it carries;
+  the summary of the session it carries, and of `StopFailure` the error's details;
+  the app's message about an error stays in memory and is shown as text;
 - every request is checked against `Host` (DNS rebinding);
 - nothing is allowed automatically;
 - the hub runs and ends one task: "Stellwerk hardware", with `schtasks /Run`
@@ -149,7 +150,7 @@ reachable only from the machine it runs on and only by the display it serves:
 - for the display after a restart, the hub keeps the sessions it shows in
   its file `sessions.json`: id, folder, title, project, how full the context
   is and the last activity; never a prompt, a question, the agent's last words,
-  a tool's input or a request, and a request never comes back after a restart;
+  an error, a tool's input or a request, and a request never comes back after a restart;
 - Codex events reach the hub through Stellwerk's forwarder, which Codex runs
   as a command hook: it reads the hook token from the token file, posts to
   `127.0.0.1` only, prints only the hub's answer and ends at once without a

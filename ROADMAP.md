@@ -40,27 +40,26 @@ replaces that guardrail with this one:
 Proposed on 2026-11-07, changed on 2026-12-24 after a look at what similar tools offer. Small stages that
 touch no guardrail come first; the stages that widen what the hub may do come once there is one threat
 model for them. Questions, the first part of stage 22, came earlier and are done (0.13.0): answering them is
-what the closest alternatives had and Stellwerk had not.
+what the closest alternatives had and Stellwerk had not. Stage 11, which stood first, is done (0.16.0).
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 11 – Errors and a stop | "Done" and "failed" look alike today | small |
-| 2 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
-| 3 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
-| 4 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
-| 5 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
-| 6 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
-| 7 | 17 – Shared memory | Read-only check, helps every user at once | small |
-| 8 | 18 – The agents as a track diagram | A page of its own, display only | medium |
-| 9 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
-| 10 | 15, 16 | Tool statistics, background sessions | medium |
-| 11 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
-| 12 | 22, the rest – Plans on the display | Needs to read the plan's file, a new access, and a decision; until then plans stay in the app | medium |
-| 13 | 20 – Jira: a proposal first | Needs the guardrail change | large |
-| 14 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
+| 1 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
+| 2 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
+| 3 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
+| 4 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
+| 5 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
+| 6 | 17 – Shared memory | Read-only check, helps every user at once | small |
+| 7 | 18 – The agents as a track diagram | A page of its own, display only | medium |
+| 8 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
+| 9 | 15, 16 | Tool statistics, background sessions | medium |
+| 10 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
+| 11 | 22, the rest – Plans on the display | Needs to read the plan's file, a new access, and a decision; until then plans stay in the app | medium |
+| 12 | 20 – Jira: a proposal first | Needs the guardrail change | large |
+| 13 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
 
-Stages 4, 10, 11 (the stop), 20, 21 and 22 each widen what the hub may do. One threat model for all six,
-begun with stage 22 and brought up to date for each of them, costs less than six reviews and keeps their
+Stages 4, 10, 20, 21 and 22 each widen what the hub may do. One threat model for all five,
+begun with stage 22 and brought up to date for each of them, costs less than five reviews and keeps their
 rules consistent.
 
 ---
@@ -268,6 +267,14 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.16.0 – Errors that say so ✅
+
+Done in 0.16.0 (see [CHANGELOG](CHANGELOG.md)): stage 11 without its stop. A turn that ended at an error went on
+showing "Working"; now it is red and says why. Such errors are rare (6 of about 3,500 turns), but each of them
+stood there unnoticed. Why the stop was dropped is under [Not planned](#not-planned).
+
+---
+
 ## 0.15.1 – A calmer agents column ✅
 
 Done in 0.15.1 (see [CHANGELOG](CHANGELOG.md)): with real sessions the second line held six things and cut most of
@@ -275,8 +282,8 @@ them. Now a session is one row, with an icon for its state and a whole name; the
 
 ## 0.15.0 – Names in full, and compaction ✅
 
-Done in 0.15.0 (see [CHANGELOG](CHANGELOG.md)): the last two parts of stage 12. A look at three weeks of real
-sessions moved their weight: names were cut far more often than they were alike, and after a compaction the wrong
+Done in 0.15.0 (see [CHANGELOG](CHANGELOG.md)): the last two parts of stage 12. A look at the real sessions
+since June moved their weight: names were cut far more often than they were alike, and after a compaction the wrong
 context value was the nuisance, not the wait.
 
 ---
@@ -448,9 +455,8 @@ Costs decided on 2026-11-03, the details are proposals; the limits' forecast pro
   of it the day's total needs attention, from 90 % it is red, as the plan usage is. Without a budget the
   total is only a number.
 - **The plans' windows.** The plan usage of stage 3 gets the time until each limit is reset and a plain
-  forecast ("at this pace the five-hour limit is reached at 15:40"). A session that stops at a limit or
-  starts again by itself shows it: Claude Code's `StopFailure` with `rate_limit` or `billing_error`, its
-  notifications `quota_auto_resume_*`. Background sessions use a plan as interactive ones do, so ten
+  forecast ("at this pace the five-hour limit is reached at 15:40"). A session that stopped at a limit shows it
+  since 0.16.0. Background sessions use a plan as interactive ones do, so ten
   sessions use it about ten times as fast as one; the forecast makes that visible.
 
 On a plan this is what the work would cost on the API, not what is billed, and the display says so. The
@@ -468,8 +474,7 @@ requests.
 - **A Stream Deck plugin** (Elgato's SDK, TypeScript; Windows and macOS). One key per session shows its
   status; three keys answer the oldest request: Allow, Deny, In the app.
 - **Switching.** A key, or a dial of the Stream Deck+, picks the next session that waits for an answer
-  in the app and opens it there, as a tap on the display does today. With stage 11, a key stops a
-  session.
+  in the app and opens it there, as a tap on the display does today.
 - **Keyboard shortcuts** that work while another window has the focus need a helper on each system
   (on macOS with the permission for accessibility): after the Stream Deck, if at all.
 - **Patterns that proved themselves** (proposed on 2026-11-07): Allow takes two presses, against an
@@ -489,25 +494,21 @@ own security review.
 
 ---
 
-## Stage 11 – Errors and a stop
+## Stage 11 – Errors ✅
 
-Decided on 2026-11-03; the details are proposals. Each part starts with a probe of the real apps.
+Decided on 2026-11-03 as "Errors and a stop"; done in 0.16.0 without the stop.
 
-- **A session that failed.** A turn that ended with an error (an API error, a reached limit) shows as
-  "error", not as "done". Claude Code's `StopFailure` names the kind of error as its matcher
-  (`rate_limit`, `overloaded`, `billing_error`, `authentication_failed`, `server_error`,
-  `max_output_tokens` and more); it decides nothing, its output and exit code are ignored. Codex'
-  `PostModelRequest` carries `status` and `error`. Cursor's `stop` hook reports an error itself.
-- **A stop.** A button in a session's details stops it. Claude Code's hooks can answer with
-  `continue: false`, which ends the session's turn after the hook; the hub would give this answer to
-  the session's next event. So it takes effect at the next tool call, not in the middle of a long
-  answer, and the display says so. Claude Code overrides `Stop` hooks after eight blocks in a row, so the
-  hub checks `stop_hook_active` and never makes a loop of it. The probe checks it for each event
-  Stellwerk uses, and for Codex. Only a person stops a session; the hub never does so by itself.
-
-Not planned: speaking to agents. The hub would have to write prompts into sessions, and anything that
-reaches the hub could then instruct them. Hooks are called only by the agent, so an idle session
-could not be reached that way anyway. Dictation into the window in front is the operating system's job.
+- **A session that failed.** ✅ Claude Code's `StopFailure` comes in place of `Stop` when a turn ends at an error and
+  names its kind (`rate_limit`, `server_error`, `authentication_failed`, `billing_error`, `model_not_found`,
+  `max_output_tokens` and more); its answer is ignored. The probe of 2026-12-28 in the desktop app, with a model that
+  does not exist: it comes over HTTP, the message stands in `last_assistant_message`, and neither `Stop` nor
+  `idle_prompt` follows, so without it a session shows "Working" for good.
+- **After a limit.** ✅ `quota_auto_resume_fired` and `quota_auto_resume_stale` are taken from the documentation; they
+  did not come up in the probe.
+- **Codex, left out.** Its hooks have no event for a failed turn. `PostModelRequest` carries `status` and `error`, but
+  runs with every request to the model, and a new hook would have to be allowed by hand; in four weeks of
+  sessions no turn failed.
+- **The stop** is dropped, see [Not planned](#not-planned).
 
 ---
 
@@ -539,7 +540,7 @@ turn ended and *why* it waits. All display only, in small releases. **All parts 
    sentences, shortened, as text only, from `last_assistant_message`: both agents' `Stop` carries it, Claude
    Code's since 2.1.47. In its `StopFailure` the field holds the error's text instead (stage 11). Done so, but
    idle after a turn counts as done, not as waiting: nobody is asked anything. The words are kept in memory only.
-   Open: the limit a session waits out, which goes with stage 11.
+   The limit a session waits out came with stage 11.
 5. **Who waits longest, and what is new.** ✅ Within each group of the order that exists today, the longest
    wait first. A count on top ("3 · longest for 4 min"). A session that finished keeps a mark, "Newly done",
    until it is tapped or gets its next prompt. The pin for a session that is to stay on top was dropped: what
@@ -764,8 +765,13 @@ Stellwerk from a display that decides with a person into a remote control:
 - **Switching accounts and asking the providers for quotas,** or rewriting an agent's login.
 - **Summaries of sessions by a model:** that would send session content to an AI service. The display
   shows the agent's last words as text instead (since 0.14.0).
-- **Messages between sessions or answers typed into a session,** and speaking to agents (see stage 11).
-  Picking one of the options an agent offers is not that; it works since 0.13.0.
+- **A stop on the display** (dropped on 2026-12-28; it was the second half of stage 11). A hook can end a turn with
+  `continue: false`, but only when it is asked, between two tools. Of 75 real stops 61 fell into a running tool,
+  often a long one, so a tap would have acted within ten seconds in less than one case in five; the app's own button
+  acts at once, and a session's details open it there. In a subagent it ends only the subagent.
+- **Messages between sessions or answers typed into a session,** and speaking to agents: the hub would have to write
+  prompts into sessions, and anything that reaches the hub could then instruct them. An idle session calls no hook
+  and could not be reached anyway. Picking one of the options an agent offers is not that; it works since 0.13.0.
 - **Approving from a phone, and push messages** (looked at again on 2026-12-24): Claude's Remote Control
   and Codex in the ChatGPT app do this themselves.
 - **Sessions on other machines over SSH,** as some similar tools show them: the hub would need a tunnel.

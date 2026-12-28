@@ -28,13 +28,16 @@ function stateWith(parts: { sessions?: Partial<SessionView>[]; permissions?: Par
 }
 
 describe('what wakes the display', () => {
-  test('answers due in the app, monitors down, pull requests, failed checks and conflicts; open requests are counted', () => {
+  test('answers due in the app, turns that ended at an error, monitors down, pull requests, failed checks and conflicts; open requests are counted', () => {
     const seen = watched(
       stateWith({
         sessions: [
           { id: 'a', status: 'waiting', waitingFor: 'question', waitingSince: 5 },
           { id: 'b', status: 'done', waitingFor: null, waitingSince: null, finishedAt: 6 },
           { id: 'c', status: 'working', waitingFor: null, waitingSince: null },
+          { id: 'd', status: 'done', waitingFor: null, waitingSince: null, finishedAt: 7, failed: 'limit' },
+          // Compacted by hand after its error: somebody is there.
+          { id: 'e', status: 'done', waitingFor: null, waitingSince: null, finishedAt: null, failed: 'limit' },
         ],
         permissions: [{ id: 'r1', outcome: null }, { id: 'r2', outcome: 'allowed' }],
         pulls: [
@@ -50,7 +53,7 @@ describe('what wakes the display', () => {
       true,
     );
     assert.equal(seen.open, 1, 'a settled request does not keep it awake');
-    assert.deepEqual(seen.keys, ['answer a 5', 'down Server', 'pull shop-api#1', 'pull shop-api#2', 'failing shop-api#2', 'pull shop-api#3', 'conflict shop-api#3']);
+    assert.deepEqual(seen.keys, ['answer a 5', 'failed d 7', 'down Server', 'pull shop-api#1', 'pull shop-api#2', 'failing shop-api#2', 'pull shop-api#3', 'conflict shop-api#3']);
   });
 
   test('without the hub, that is what wakes it', () => {

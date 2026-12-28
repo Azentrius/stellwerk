@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChecksState, SessionStatus, SessionView } from '../src/shared/protocol.js';
+import type { ChecksState, Failure, SessionStatus, SessionView } from '../src/shared/protocol.js';
 import { pickTexts } from '../ui/src/i18n.ts';
 import { ago, clock, elapsed } from '../ui/src/time.ts';
 import { ICONS } from '../ui/src/icons.ts';
@@ -14,8 +14,10 @@ import { checksState, compacts, failingFor, hubState, modeState, monitorState, s
 const languages = ['en', 'de'].map((lang) => pickTexts([lang]).texts);
 const en = languages[0]!;
 const STATUSES: SessionStatus[] = ['permission', 'waiting', 'working', 'done', 'unknown', 'ended'];
-const session = (status: SessionStatus, extra: Partial<SessionView> = {}) => ({ status, waitingFor: status === 'waiting' ? ('question' as const) : null, stopped: null, background: 0, ...extra });
+const session = (status: SessionStatus, extra: Partial<SessionView> = {}) => ({ status, waitingFor: status === 'waiting' ? ('question' as const) : null, stopped: null, failed: null, background: 0, ...extra });
 const CHECKS: ChecksState[] = ['passing', 'failing', 'pending', 'none'];
+
+const FAILURES: Failure[] = ['limit', 'provider', 'sign-in', 'billing', 'model', 'too-long', 'other'];
 
 const FIXED_ICON = {
   success: 'check-circle',
@@ -54,9 +56,23 @@ test('sessions: a row has no word for its state, so each state has an icon, and 
     sessionState(session('done', { background: 1 }), false, en),
     sessionState(session('unknown'), false, en),
     sessionState(session('ended'), false, en),
+    sessionState(session('done', { failed: 'other' }), false, en),
   ];
-  assert.deepEqual(quiet.map((s) => s.icon), ['pending', 'check', 'stop', 'clock', 'history', 'stop-circle']);
+  assert.deepEqual(quiet.map((s) => s.icon), ['pending', 'check', 'stop', 'clock', 'history', 'stop-circle', 'ban']);
   for (const status of STATUSES) assert.notEqual(sessionState(session(status), false, en).icon, null);
+});
+
+test('sessions: a turn that ended at an error is red until somebody looked, says why in both languages, and gives way to a request', () => {
+  for (const texts of languages) {
+    for (const failed of FAILURES) {
+      const [fresh, known] = [true, false].map((isNew) => sessionState(session('done', { failed }), isNew, texts));
+      assert.deepEqual([fresh!.tone, known!.tone, fresh!.text], ['danger', 'neutral', known!.text]);
+      assertSpoken(fresh!);
+      assertSpoken(known!);
+    }
+    assert.equal(new Set(Object.values(texts.failures)).size, FAILURES.length);
+  }
+  assert.equal(sessionState(session('permission', { failed: 'limit' }), false, en).tone, 'warning');
 });
 
 test('modes: only the one that runs everything unchecked needs attention', () => {
@@ -116,9 +132,11 @@ test('from two days on, times are in days', () => {
 
 test('the titles say who waits, is newly done and works, and since when; what is none is left out', () => {
   const de = languages[1]!;
-  assert.equal(en.agentsSummary({ waiting: 2, newlyDone: 1, working: 4 }), '2 waiting · 1 newly done · 4 working');
-  assert.equal(de.agentsSummary({ waiting: 1, newlyDone: 0, working: 1 }), '1 wartet · 1 arbeitet');
-  assert.equal(de.agentsSummary({ waiting: 0, newlyDone: 0, working: 0 }), '');
+  assert.equal(en.agentsSummary({ waiting: 2, failed: 0, newlyDone: 1, working: 4 }), '2 waiting · 1 newly done · 4 working');
+  assert.deepEqual([1, 2].map((failed) => en.agentsSummary({ waiting: 0, failed, newlyDone: 0, working: 1 })), ['1 error · 1 working', '2 errors · 1 working']);
+  assert.equal(de.agentsSummary({ waiting: 1, failed: 0, newlyDone: 0, working: 1 }), '1 wartet · 1 arbeitet');
+  assert.equal(de.agentsSummary({ waiting: 1, failed: 2, newlyDone: 1, working: 0 }), '1 wartet · 2 Fehler · 1 neu fertig');
+  assert.equal(de.agentsSummary({ waiting: 0, failed: 0, newlyDone: 0, working: 0 }), '');
   assert.deepEqual([de.waitingSummary(1, null), de.waitingSummary(1, '4 min'), de.waitingSummary(2, '3 Tage')], ['1', '1 · seit 4 min', '2 · am längsten seit 3 Tagen']);
   assert.deepEqual([de.restingMore(4, 0), de.restingMore(4, 1)], ['4 beendet oder in Ruhe', '4 beendet oder in Ruhe · 1 neu fertig']);
 });

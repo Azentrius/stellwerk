@@ -2,7 +2,8 @@
 // number stands at "waiting for you"; eight sessions show without scrolling, each on one row that says its state
 // with an icon and its name, and how long from a minute on; a session that comes to its end is newly done, on
 // top, and says what it said last, also after the page was loaded again, until somebody taps it; one that asks
-// something in the app stands above it and is counted. What a row leaves out its details say in words: the
+// something in the app stands above it and is counted, and so does one whose turn ended at an error, in red with the
+// reason until a tap, then in grey. What a row leaves out its details say in words: the
 // state, the project, the model, the effort and the mode, and all of a name too long for two lines. Sessions of
 // the same name are told apart in the list, on a card and among the answers; a compaction is said
 // in grey while it lasts, and the context is empty after it. An isolated hub with a made-up token; the
@@ -198,6 +199,36 @@ try {
   await screenshot(browser, shots, 'asks');
   check(s.rows[0]!.name === name(3) && s.rows[1]!.name === name(6), 'the one that asks stands above the one newly done');
   check(/^1\b/.test(s.waiting), `and is counted as waiting ("${s.waiting}")`);
+
+  // ---------- one ends at an error: red with the reason until somebody looks, the app's message in its details ----------
+  const MESSAGE = 'API Error: 529 The violet server is overloaded.';
+  await send(4, { hook_event_name: 'StopFailure', error: 'server_error', last_assistant_message: MESSAGE, ...run('default') });
+  s = await until('the session that failed shows', async () => {
+    const now = await seen();
+    return rowOf(now.rows, 4).coloured.length === 1 ? now : null;
+  });
+  await screenshot(browser, shots, 'failed');
+  const reason = /^(Error: problem at the provider|Fehler: Störung beim Anbieter)$/;
+  check(reason.test(rowOf(s.rows, 4).icon) && (await browser.evaluate<string>("document.querySelector('#agents .entry__icon--danger')?.getAttribute('aria-label') ?? ''")) === rowOf(s.rows, 4).icon, `a turn that ended at an error is red and says why ("${rowOf(s.rows, 4).icon}")`);
+  check(s.rows.slice(0, 3).map((r) => r.name).join() === [3, 4, 6].map(name).join(), 'it stands below the one that asks and above the one newly done');
+  check(rowOf(s.rows, 4).text === `${name(4)}${rowOf(s.rows, 4).icon}`, "its row has the reason in the display's words, not the app's message");
+  check(/^1\b/.test(s.waiting) && (await browser.evaluate<string>("document.querySelector('#agents-count').textContent")).match(/1 (error|Fehler)/) !== null, 'it is counted as an error, not as waiting');
+  await send(4, { hook_event_name: 'Notification', notification_type: 'idle_prompt' });
+  await pause(400);
+  check(reason.test(rowOf((await seen()).rows, 4).icon), 'idle after it, it is not done all of a sudden');
+  check(rowOf((await reload()).rows, 4).coloured.length === 1, 'loaded again, the page still says so');
+  const failedAt = rowOf((await seen()).rows, 4).box;
+  await tap(browser, (failedAt.left + failedAt.right) / 2, (failedAt.top + failedAt.bottom) / 2);
+  s = await until('a tap ends the red', async () => {
+    const now = await seen();
+    return rowOf(now.rows, 4).coloured.length === 0 ? now : null;
+  });
+  await screenshot(browser, shots, 'failed-details');
+  check(rowOf(s.rows, 4).expanded && rowOf(s.rows, 4).text.includes(MESSAGE) && reason.test(rowOf(s.rows, 4).icon), "its details have the app's message, and the icon still says why, in grey");
+  const known = rowOf(s.rows, 4).box;
+  await tap(browser, (known.left + known.right) / 2, (known.top + known.bottom) / 2);
+  await send(4, { hook_event_name: 'UserPromptSubmit', prompt: 'x', ...run('default') });
+  await until('its next prompt ends it', async () => /^(Working|Arbeitet)$/.test(rowOf((await seen()).rows, 4).icon));
 
   // A session that skips every check: an open lock, which is no triangle, as that means a request.
   await send(7, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' }, ...run('bypassPermissions') });

@@ -15,6 +15,7 @@ import {
   WRAP_UP_TOOL,
   canonicalJson,
   projectName,
+  showsNotification,
   type SavedSession,
   type Settlement,
 } from '../src/hub/board.ts';
@@ -944,6 +945,76 @@ describe('How a turn ended', () => {
     assert.deepEqual(board.apply(event('PermissionDenied', { tool_name: 'Bash' }), 2), []);
     const session = board.view().sessions[0]!;
     assert.deepEqual([session.status, session.denied], ['working', { name: 'Bash', at: 2 }]);
+  });
+});
+
+describe('a turn that ends at an error', () => {
+  const ending = (board: Board) => { const s = board.view().sessions[0]!; return [s.status, s.failed, s.finishedAt, s.lastWords]; };
+  const failure = (error?: unknown, more: Record<string, unknown> = {}) => event('StopFailure', { error, last_assistant_message: 'API Error: try later.', ...more });
+
+  test('says why, and being idle after it does not make it done; the next prompt or tool ends it', () => {
+    for (const next of [event('UserPromptSubmit'), event('PostToolUse', { tool_name: 'Read' })]) {
+      const board = new Board();
+      board.apply(event('UserPromptSubmit'), 1);
+      board.apply(failure('server_error'), 5);
+      assert.deepEqual(ending(board), ['done', 'provider', 5, 'API Error: try later.']);
+      board.apply(event('Notification', { notification_type: 'idle_prompt' }), 65);
+      assert.deepEqual(ending(board), ['done', 'provider', 5, 'API Error: try later.']);
+      board.apply(next, 80);
+      assert.deepEqual(ending(board), ['working', null, null, null]);
+    }
+  });
+
+  test('each kind Claude Code documents says what to do; one it does not know is an error all the same', () => {
+    const kinds: Array<[unknown, string]> = [
+      ['rate_limit', 'limit'], ['server_error', 'provider'], ['authentication_failed', 'sign-in'], ['oauth_org_not_allowed', 'sign-in'],
+      ['account_on_hold', 'sign-in'], ['cloud_credential_error', 'sign-in'], ['billing_error', 'billing'], ['model_not_found', 'model'],
+      ['max_output_tokens', 'too-long'], ['invalid_request', 'other'], ['unknown', 'other'], ['toString', 'other'], [undefined, 'other'], [{ type: 'x' }, 'other'],
+    ];
+    for (const [error, failed] of kinds) {
+      const board = new Board();
+      board.apply(failure(error), 1);
+      assert.equal(board.view().sessions[0]!.failed, failed, String(error));
+    }
+  });
+
+  test('what the main agent had open is over: its request, its question; a turn that asked before it does not wait', () => {
+    const board = new Board();
+    board.apply(event('PostToolUse', { tool_name: WRAP_UP_TOOL, tool_input: { ask: 'Go on?' } }), 1);
+    board.askUser(request({ questions: [] }, { tool_name: 'AskUserQuestion' }), 2);
+    board.addPermission('p1', request(), 3, HOLD);
+    board.addPermission('p2', request({ command: 'ls' }, { agent_id: 'a1' }), 4, HOLD);
+    assert.deepEqual(board.apply(failure('rate_limit'), 5).map((s) => [s.permission.id, s.outcome]), [['p1', 'aborted']]);
+    board.settle('p2', 'denied', 6);
+    assert.deepEqual(ending(board).slice(0, 2), ['done', 'limit']);
+  });
+
+  test("a subagent's error is the main agent's to deal with", () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.addPermission('p1', request(), 2, HOLD);
+    assert.deepEqual(board.apply(failure('server_error', { agent_id: 'a1' }), 3), []);
+    assert.deepEqual([board.view().sessions[0]!.status, board.view().sessions[0]!.failed], ['permission', null]);
+  });
+
+  test('a limit that was reset: the session goes on by itself, or waits for a key in the app', () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.apply(event('Notification', { notification_type: 'quota_auto_resume_fired' }), 2);
+    assert.deepEqual(ending(board).slice(0, 2), ['working', null]);
+    board.apply(failure('rate_limit'), 3);
+    board.apply(event('Notification', { notification_type: 'quota_auto_resume_fired' }), 4);
+    assert.deepEqual(ending(board).slice(0, 2), ['working', null]);
+    board.apply(failure('rate_limit'), 5);
+    board.apply(event('Notification', { notification_type: 'quota_auto_resume_stale' }), 6);
+    assert.deepEqual([...ending(board).slice(0, 2), board.view().sessions[0]!.waitingFor], ['waiting', null, 'input']);
+    for (const type of ['quota_auto_resume_fired', 'quota_auto_resume_stale']) assert.equal(showsNotification(type), true);
+  });
+
+  test('neither why nor the message is in the snapshot for the next run', () => {
+    const board = new Board();
+    board.apply(failure('billing_error'), 1);
+    assert.doesNotMatch(JSON.stringify(board.snapshot()), /billing|API Error|failed/);
   });
 });
 

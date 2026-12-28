@@ -17,12 +17,14 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   |---|---|
   | yellow triangle | waits for your approval; the card stands in the middle |
   | violet "i" | waits for your answer |
+  | red circle with an exclamation mark | its turn ended at an error, until you tap it |
   | green circle with a check mark | newly done, until you tap it |
   | grey hourglass | at work |
   | grey arrows | its context is being compacted |
   | grey check mark | done |
   | grey clock | done, and something still runs in the background |
   | grey square | stopped |
+  | grey circle with a stroke | ended at an error you have looked at |
   | grey clock with an arrow | not known: remembered from before the hub started |
   | grey circle with a square | ended |
   | yellow open lock, at the right | runs everything unchecked (the mode "bypass permissions") |
@@ -30,7 +32,8 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   The most urgent first, in each group the longest first. Only what needs you is in colour; what runs normally
   is grey. Sessions of the same name have behind it what tells them apart, also on their cards: the folder,
   or since when the hub knows them ("since 14:05"). Sessions that ended, and those done or unknown
-  without an event for 30 minutes, wait behind one line at the foot ("8 ended or at rest"), which a tap opens.
+  without an event for 30 minutes, wait behind one line at the foot ("8 ended or at rest"), which a tap opens; an
+  error only once you have looked at it.
   After a restart of the hub the sessions of the last 12 hours are there again, grey and "unknown", until each
   sends its next event; their open requests are not, as those went back to the app when the hub stopped.
 - **How full the context is.** At the right of each session a thin line shows how much of its context window is
@@ -46,6 +49,11 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   the last one or two sentences the agent said, and one that waits for you its question or else its last
   words, so you can tell from the desk what it is about. The hub keeps them in memory only, in no file and
   no log; whoever sees the display can read them.
+- **Errors that say what to do.** A turn that ended at an error is not "done": its row turns red and says why, in
+  words of the display's own: limit reached, a problem at the provider, check the sign-in, check the billing,
+  model not found, answer too long, or just "Error". The title counts it ("1 error"), and it wakes the display,
+  without a sound. A tap shows the app's own message; after it the icon is grey until the session goes on. This needs
+  the hook of 0.16.0 (`stellwerk hooks install`); Codex reports no errors to its hooks.
 - **Permission requests on the display.** Each request becomes a card with the complete input in one box: a
   shell command in full, a file change with path and content, an MCP call with server, tool and parameters.
   Nothing is folded away, and the buttons are always in view below it.
@@ -135,10 +143,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.15.1.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.15.1.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.15.1.zip -DestinationPath .
-cd stellwerk-0.15.1
+(Get-FileHash stellwerk-0.16.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.16.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.16.0.zip -DestinationPath .
+cd stellwerk-0.16.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -192,7 +200,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.15.1.zip
+stellwerk update stellwerk-0.16.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -218,7 +226,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.15.1"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.16.0"
 npm link
 ```
 
@@ -588,10 +596,11 @@ for questions to `…/hooks/claude-code/question`) with the header `Authorizatio
 | `UserPromptSubmit` | working | 3 s |
 | `PermissionRequest` | the card; the hub holds the request (a question goes straight back) | 90 s |
 | `PermissionRequest`, only `AskUserQuestion` | the card for Claude's questions | 620 s |
-| `Notification` | waiting for you (`agent_needs_input`, `elicitation_dialog`, `permission_prompt`), done (`idle_prompt`); other types are named once in `hub.log` | 3 s |
+| `Notification` | waiting for you (`agent_needs_input`, `elicitation_dialog`, `permission_prompt`, and `quota_auto_resume_stale`: a limit was reset while the computer slept), working again after a limit (`quota_auto_resume_fired`), done (`idle_prompt`); other types are named once in `hub.log` | 3 s |
 | `Elicitation` | an MCP server asks something during its tool call: answered at once and empty, so the app shows its own dialog; named once per server in `hub.log` | 3 s |
 | `PostToolUse`, `PostToolUseFailure` | working; a card allowed in the app goes at once | 3 s |
 | `Stop` | done, what still runs in the background, and the agent's last words | 3 s |
+| `StopFailure` | the turn ended at an error, and why; no `Stop` follows | 3 s |
 | `Interrupt` | stopped, and by whom; no `Stop` follows (Claude Code 2.1.335 or later) | 3 s |
 | `PermissionDenied` | which tool auto mode turned down by itself, for the session's details | 3 s |
 | `PreCompact`, `PostCompact` | the context is being compacted, and was; both answered at once and empty | 3 s |
@@ -726,7 +735,8 @@ Restart the hub after a change.
   tool's name; of a compaction when it was and whether by hand, never the summary, which `PostCompact`
   carries and which holds the whole session. Of the agent's last answer in a turn it keeps the last one or two sentences, at most 300
   characters, without markup, and only in memory: they are in no file and no log, go with the session's next
-  prompt, and are shown as text. After a restart it still knows the model and the context window of a
+  prompt, and are shown as text. Of an error it keeps why, as one of seven words of its own, and in the same way the
+  app's message, never the error's details. After a restart it still knows the model and the context window of a
   session, not the rest.
 - For the names of Codex sessions the hub reads Codex' session index
   (`%USERPROFILE%\.codex\session_index.jsonl`) from its end, and only the name of a session it shows.
@@ -834,7 +844,7 @@ node tools/check-browser.ts    # in a real Edge (after the build): the display's
 node tools/check-monitors.ts   # many failing monitors scroll to the last one
 node tools/check-columns.ts    # the agents and the waiting column, a card far down
 node tools/check-cards.ts      # permission cards: every tool, buttons in view, Allow waits for the end
-node tools/check-overview.ts   # at a glance: no colour while nothing needs you, newly done, last words
+node tools/check-overview.ts   # at a glance: no colour while nothing needs you, newly done, errors, last words
 node tools/check-questions.ts  # questions: all of them readable, picked by finger and keys, what is sent
 node tools/check-quiet.ts      # the display at rest: dims, what wakes it
 node tools/check-screens.ts    # the pages: swipe, tabs, arrow keys, back to the first for a new request
@@ -844,7 +854,7 @@ node dist/cli.js serve --debug-raw --simulate-hang
 `--simulate-hang` leaves status hooks unanswered, to see how Claude Code behaves with a hung hub. The hub
 reads the display's files when it starts: after `npm run build`, restart it. The screenshot above is the
 demo at `http://127.0.0.1:4781/?lang=en`, taken with Edge at 1920×720; one of its sessions comes to its end
-every minute, to show what is newly done. More in
+every minute, to show what is newly done, and another ends at an error. More in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 What comes next is in [ROADMAP.md](ROADMAP.md).

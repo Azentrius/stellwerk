@@ -311,7 +311,7 @@ function tick(): void {
   const isNew = (session: SessionView) => seen.isNew(session);
   const sessions = inOrder(state?.sessions ?? [], isNew);
   const extras = tellApart(sessions, now, texts);
-  renderAgents(agents, splitResting(sessions, now), { item: restingItem, button: restingButton, open: restingLine.isOpen(now) }, { items: agentItems, toggle: toggleDetails, open: (id) => openTarget({ session: id }), isNew, extras }, now, texts);
+  renderAgents(agents, splitResting(sessions, now, isNew), { item: restingItem, button: restingButton, open: restingLine.isOpen(now) }, { items: agentItems, toggle: toggleDetails, open: (id) => openTarget({ session: id }), isNew, extras }, now, texts);
   // With the line's button in it, the browser no longer makes the list a tab stop by itself.
   markScrolling(agents);
   agentsEmpty.hidden = sessions.length > 0;
