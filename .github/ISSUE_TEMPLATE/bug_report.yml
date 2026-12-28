@@ -10,8 +10,8 @@ body:
         [SECURITY.md](https://github.com/Azentrius/stellwerk/blob/main/SECURITY.md).
 
         This issue is public. Remove tokens, keys, passwords, prompts, code and other private data from
-        everything you paste. Never paste the hook token, the GitHub token, the API key of Uptime Kuma or
-        lines of `audit.jsonl` or `debug-raw.jsonl`.
+        everything you paste. Never paste the token file, the hooks with their token from Claude Code's settings, the
+        GitHub token, the API key of Uptime Kuma or lines of `audit.jsonl` or `debug-raw.jsonl`.
   - type: input
     id: version
     attributes:

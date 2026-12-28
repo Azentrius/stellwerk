@@ -16,7 +16,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 import { HOOK_PATH } from '../src/config.ts';
-import { displayKey, displayStartPage, startHub } from '../src/hub/hub.ts';
+import { displayKey, displayStartPage, hookToken, startHub } from '../src/hub/hub.ts';
 import { check, openEdge, pause, until, type Edge } from './edge.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -105,7 +105,7 @@ try {
       port: hub.port,
       method: 'POST',
       path: HOOK_PATH,
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      headers: { Authorization: `Bearer ${hookToken(token)}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
     });
     req.on('response', (res) => {
       let text = '';

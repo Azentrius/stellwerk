@@ -13,6 +13,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { CODEX_HOOK_PATH, CODEX_PERMISSION_TIMEOUT_S, defaultPaths, loadConfig } from '../src/config.ts';
 import { ANSWER_MARGIN_MS, STATUS_TIMEOUT_MS, forwardEvent, forwarderSettings, timeoutFor } from '../src/codex/hook.ts';
+import { hookToken } from '../src/hub/hub.ts';
 import { readToken } from '../src/token.ts';
 import { parseCodexInput } from '../src/hub/codex-input.ts';
 import { CODEX_STATE_CHECK_MS, CodexProjects, parseCodexState, projectOf } from '../src/hub/codex-projects.ts';
@@ -233,7 +234,7 @@ describe('the forwarder', () => {
     for (const config of configs) {
       const m = machine(TOKEN, config);
       const { port, codexHoldSeconds } = loadConfig(m.paths.configFile);
-      assert.deepEqual(forwarderSettings(m.env), { token: readToken(m.paths.tokenFile), port, holdSeconds: codexHoldSeconds }, String(config));
+      assert.deepEqual(forwarderSettings(m.env), { token: hookToken(readToken(m.paths.tokenFile)!), port, holdSeconds: codexHoldSeconds }, String(config));
       m.remove();
     }
     // What the hub would not start with is no setting here either.
@@ -275,7 +276,7 @@ describe('the forwarder', () => {
     try {
       const input = '{"hook_event_name":"PermissionRequest","session_id":"s"}';
       assert.deepEqual(await run(input), { status: 0, output: '{"decision":"made up"}' });
-      assert.deepEqual(hub.seen, [{ url: CODEX_HOOK_PATH, auth: `Bearer ${TOKEN}`, type: 'application/json', body: input }]);
+      assert.deepEqual(hub.seen, [{ url: CODEX_HOOK_PATH, auth: `Bearer ${hookToken(TOKEN)}`, type: 'application/json', body: input }]);
       fs.rmSync(m.paths.tokenFile);
       assert.deepEqual(await run(input), { status: 0, output: '' }, 'without a token it ends without a word');
       assert.equal(hub.seen.length, 1);

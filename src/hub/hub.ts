@@ -104,7 +104,7 @@ type RejectionKey = keyof typeof REJECTION_REASONS;
 export interface HubOptions {
   /** 0 picks a free port (tests). */
   port: number;
-  /** Claude Code sends it as `Authorization: Bearer <token>`. */
+  /** The secret of the token file. The hooks carry one derived from it (hookToken), the display's key is another. */
   token: string;
   holdMs: number;
   /**
@@ -183,7 +183,16 @@ export interface HubOptions {
   log?: (line: string) => void;
 }
 
-/** The key in the display's start file: derived from the hook token, which it does not reveal. */
+/**
+ * The token the hooks carry (`Authorization: Bearer …`), derived from the secret in the token file. It lets a
+ * program report events and nothing else: neither the secret nor the display's key follow from it, so whoever
+ * reads it in Claude Code's settings can allow nothing. codex/hook.ts repeats this.
+ */
+export function hookToken(token: string): string {
+  return createHmac('sha256', token).update('stellwerk hook').digest('hex');
+}
+
+/** The key in the display's start file: derived from the secret in the token file, which it does not reveal. */
 export function displayKey(token: string): string {
   return createHmac('sha256', token).update('stellwerk display login').digest('hex');
 }
@@ -260,8 +269,9 @@ export async function startHub(options: HubOptions): Promise<Hub> {
   const startedAt = now();
   /** When the display last had a link opened; null: never. */
   let lastOpened: number | null = null;
-  const expectedAuthorization = Buffer.from(`Bearer ${options.token}`);
-  // Derived from the hook token (which they do not reveal), so an open display reconnects after a restart.
+  // Hooks set up before 0.17.0 carry the secret itself, until `stellwerk hooks install` ran once more.
+  const hookAuthorizations = [hookToken(options.token), options.token].map((token) => Buffer.from(`Bearer ${token}`));
+  // Derived from the secret in the token file (which they do not reveal), so an open display reconnects after a restart.
   const sessionToken = createHmac('sha256', options.token).update('stellwerk display session').digest('hex');
   const loginKey = displayKey(options.token);
   const { files, missingBuild } = loadStaticFiles(options.uiRoot, options.webRoot);
@@ -418,14 +428,13 @@ export async function startHub(options: HubOptions): Promise<Hub> {
 
   async function onHook(req: http.IncomingMessage, res: http.ServerResponse, provider: Provider, onlyQuestions: boolean): Promise<void> {
     const authorization = req.headers.authorization ?? '';
-    // An unset STELLWERK_TOKEN arrives as "Bearer " with nothing after it.
+    // Hooks from before 0.17.0 take the token from STELLWERK_TOKEN; unset it arrives as "Bearer " and nothing more.
     if (authorization.replace(/^Bearer\b/i, '').trim() === '') {
       reject(
         provider === 'codex' ? 'no token (codex)' : 'no token',
         provider === 'codex'
           ? 'Codex hook request without a token (401). Is the token file there? Run "stellwerk serve" once.'
-          : 'hook request without a token (401). Run "stellwerk hooks install" and restart the Claude app, ' +
-              'so that it has STELLWERK_TOKEN.',
+          : 'hook request without a token (401). Run "stellwerk hooks install", which writes it into the hooks.',
       );
       return send(res, 401);
     }
@@ -434,8 +443,7 @@ export async function startHub(options: HubOptions): Promise<Hub> {
         provider === 'codex' ? 'wrong token (codex)' : 'wrong token',
         provider === 'codex'
           ? 'Codex hook request with a wrong token (401). The forwarder reads the token file; restart the hub.'
-          : 'hook request with a wrong token (401). If the token file was renewed, run "stellwerk hooks install" ' +
-              'again and restart the Claude app.',
+          : 'hook request with a wrong token (401). If the token file was renewed, run "stellwerk hooks install" again.',
       );
       return send(res, 401);
     }
@@ -848,7 +856,7 @@ export async function startHub(options: HubOptions): Promise<Hub> {
   function authorized(header: string | undefined): boolean {
     if (!header) return false;
     const given = Buffer.from(header);
-    return given.length === expectedAuthorization.length && timingSafeEqual(given, expectedAuthorization);
+    return hookAuthorizations.some((expected) => given.length === expected.length && timingSafeEqual(given, expected));
   }
 
   function hasSessionToken(header: string | undefined): boolean {

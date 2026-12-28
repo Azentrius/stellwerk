@@ -62,10 +62,17 @@ reachable only from the machine it runs on and only by the display it serves:
 - it listens on `127.0.0.1` only (fixed in the code), with a firewall rule
   that blocks the port for other machines as a second layer;
 - hook requests need a bearer token and `Content-Type: application/json`;
-  the token file is readable by the current Windows user only and the token
-  is never logged;
+  that token only lets a program report events: it is derived from the secret
+  in the token file, and neither the secret nor the display's key follows from
+  it. It stands in Claude Code's settings, which other programs of yours can
+  read, and which some people keep in a repository; whoever has it can report
+  made-up sessions and requests or end a card on the display (the app then asks
+  as always), but allow nothing. The token file is readable by the current
+  Windows user only, and neither is ever logged. Up to 0.16.0 the hooks carried
+  the secret itself, in the environment of every program you start; the hub
+  still takes that until `stellwerk hooks install` ran once more;
 - the display signs in before it gets anything: a start file readable by
-  the current Windows user only posts a key derived from the hook token, and
+  the current Windows user only posts a key derived from the hub's secret, and
   only the hub's answer to it carries the page token the WebSocket needs;
   the display keeps it in storage of the hub's origin (address and port),
   which other sites and ports cannot read, and sends it only in the
@@ -109,7 +116,7 @@ reachable only from the machine it runs on and only by the display it serves:
   (fixed in the code), for the list of open pull requests and the newest release
   of `Azentrius/stellwerk` (to say that there is one; nothing is downloaded), and only once a GitHub
   token is set up: fine-grained only, meant to read pull requests and Actions
-  and nothing else, kept like the hook token, never logged, never sent to the
+  and nothing else, kept like the hub's secret, never logged, never sent to the
   display; GitHub's answers are checked before use, redirects are not
   followed, and of the "next" links of long lists only those on
   `api.github.com` are followed, at most 10 pages per list;
@@ -152,7 +159,7 @@ reachable only from the machine it runs on and only by the display it serves:
   is and the last activity; never a prompt, a question, the agent's last words,
   an error, a tool's input or a request, and a request never comes back after a restart;
 - Codex events reach the hub through Stellwerk's forwarder, which Codex runs
-  as a command hook: it reads the hook token from the token file, posts to
+  as a command hook: it derives the hook token from the token file, posts to
   `127.0.0.1` only, prints only the hub's answer and ends at once without a
   hub; the hub checks these events like all others. The forwarder is one file
   in `%LOCALAPPDATA%\stellwerk\codex`, the same in every version, so a
@@ -180,6 +187,14 @@ reachable only from the machine it runs on and only by the display it serves:
 - the display loads only the hub's own files under a strict Content Security
   Policy and shows hook data and pull request titles as text only.
 
+## What it does not protect against
+
+- Programs that run as you can read the token file, as they can read everything
+  of yours, and could sign themselves in as a display.
+- Claude Code does not check who answers its hooks. While the hub does not run,
+  another user of the same computer could listen on its port and answer in its
+  place. On a computer that only you use, this does not matter.
+
 ## Especially relevant
 
 Reports are particularly welcome for:
@@ -190,7 +205,8 @@ Reports are particularly welcome for:
   or the page token,
 - requests that end the hub instead of only their own connection,
 - hook data that the display renders as HTML or script,
-- the hook token, the GitHub token or the API key of Uptime Kuma appearing in
+- anything the hooks' own token opens besides reporting events,
+- the hub's secret, the GitHub token or the API key of Uptime Kuma appearing in
   a log, a URL, a page or any file other than its own,
 - the hub connecting anywhere but `api.github.com`, Uptime Kuma's `/metrics`
   at the address set up and LibreHardwareMonitor on `127.0.0.1:8085`, or to

@@ -30,8 +30,11 @@ export interface FakeWindows {
   tasks: Record<string, string>;
   /** What goes wrong with a task, by name: */
   faults?: Record<string, TaskFault>;
-  /** The hub: running at the start (default), ended with its task (default), started by it (default). */
-  hub?: { running?: boolean; endsWithTask?: boolean; starts?: boolean };
+  /**
+   * The hub: running at the start (default), ended with its task (default), started by it (default). On a free
+   * port, or on `port`, for what must name the same one twice; then without a hub that listens there.
+   */
+  hub?: { running?: boolean; endsWithTask?: boolean; starts?: boolean; port?: number };
   /**
    * The display's Edge: running at the start (default), closed when its task ends (default), opened by it
    * (default: else /Run fails); counting it fails with `count`.
@@ -114,7 +117,7 @@ const readFile = fs.readFileSync;
   return (readFile as (...args: unknown[]) => unknown)(file, ...rest);
 };
 let socket: net.Server | null = null;
-const port = await new Promise<number>((resolve) => {
+const port = fake.hub?.port ?? await new Promise<number>((resolve) => {
   const probe = net.createServer().listen(0, '127.0.0.1', () => {
     const { port } = probe.address() as net.AddressInfo;
     probe.close(() => resolve(port));

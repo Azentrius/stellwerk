@@ -11,7 +11,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { CODEX_HOOK_PATH, HOOK_PATH, QUESTION_HOOK_PATH } from '../src/config.ts';
-import { startHub } from '../src/hub/hub.ts';
+import { hookToken, startHub } from '../src/hub/hub.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const port = Number(process.argv.slice(2).find((arg) => /^\d+$/.test(arg)) ?? 4781);
@@ -284,7 +284,7 @@ function send(
     path: pathname,
     agent: false,
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${hookToken(token)}`,
       'Content-Type': 'application/json',
       'Content-Length': Buffer.byteLength(payload),
       // Claude sessions as the desktop app's hooks send them, with the app's id of the session.

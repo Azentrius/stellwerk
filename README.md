@@ -143,10 +143,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.16.0.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.16.0.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.16.0.zip -DestinationPath .
-cd stellwerk-0.16.0
+(Get-FileHash stellwerk-0.17.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.17.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.17.0.zip -DestinationPath .
+cd stellwerk-0.17.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -174,15 +174,16 @@ It connects Claude Code, and Codex when it is used here, adds the start with Win
 what it changes and asks first; `--yes` answers yes to all of them, `--screen <number>` picks the
 display's screen. In a terminal opened as administrator it also adds the firewall rule and sets up
 LibreHardwareMonitor (see [Hardware values](#hardware-values)); in any other it names the two commands
-for that. Restart the Claude desktop app afterwards, so it picks up the token.
+for that. The Claude desktop app takes the hooks over in sessions that already run; restart terminals that run
+Claude Code.
 
 Or step by step, without the start with Windows:
 
-1. Start the hub: `stellwerk serve`. On its first start it creates the token for the hooks.
+1. Start the hub: `stellwerk serve`.
 2. Connect Claude Code: `stellwerk hooks install`. It shows what it adds to
-   `%USERPROFILE%\.claude\settings.json`, asks before writing, keeps a backup of the previous file and
-   sets the user environment variable `STELLWERK_TOKEN`.
-3. Restart the Claude desktop app (and terminals that run Claude Code), so they pick up the token.
+   `%USERPROFILE%\.claude\settings.json`, asks before writing and keeps a backup of the previous file.
+3. Restart terminals that run Claude Code. The Claude desktop app takes the hooks over in sessions that
+   already run.
 4. Once, in a terminal opened as administrator: `stellwerk install`. It adds a Windows Firewall rule
    that blocks the port for other machines, a second layer next to the fixed address.
 5. Open the display with its start file and move the window to the second screen (F11 for full screen):
@@ -200,7 +201,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.16.0.zip
+stellwerk update stellwerk-0.17.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -226,12 +227,13 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.16.0"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.17.0"
 npm link
 ```
 
 When a version adds hooks for Claude Code, `stellwerk status` says so after the update; run
-`stellwerk hooks install` then (last: 0.15.0, for compactions).
+`stellwerk hooks install` then (last: 0.17.0, for the hooks' own token), after the update and the
+`npm link` above: a hub from before 0.17.0 does not take the new hooks.
 
 Do the `npm link` after each update: the next one removes this folder, and a link to it would stop working.
 
@@ -589,7 +591,7 @@ outside the desktop app, the same one asked twice at once, and more than three a
 ## The hooks
 
 `stellwerk hooks install` adds these HTTP hooks, all to `http://127.0.0.1:4780/hooks/claude-code` (the one
-for questions to `…/hooks/claude-code/question`) with the header `Authorization: Bearer $STELLWERK_TOKEN`:
+for questions to `…/hooks/claude-code/question`) with the hooks' own token in the header `Authorization`:
 
 | Event | Used for | Timeout |
 |---|---|---|
@@ -614,8 +616,19 @@ hub's is always empty. The output of `/compact` in the app names every hook that
 stand there as well: as completed, or as failed when the hub is not running. The session is compacted either
 way. There is no `SessionStart` hook, because that event takes no HTTP hooks: a
 session appears with its first event, which in the desktop app is the first prompt.
-`stellwerk hooks uninstall` removes exactly these entries and the environment variable. Before you go back to
-a version older than 0.13.0, run it with this one: older versions do not know the hook for questions.
+`stellwerk hooks uninstall` removes exactly these entries. Before you go back to a version older than 0.13.0, run it
+with this one: older versions do not know the hook for questions. After going back to one older than 0.17.0, run its
+`stellwerk hooks install`: such a hub does not know the hooks' own token.
+
+**The hooks' own token.** It stands in `settings.json` as it is, and is good only for reporting events. The hub
+derives it from the secret in its token file, and neither that secret nor the key of the display can be worked out from
+it. Whoever gets it, say from settings you keep in a repository, can make the display show made-up sessions and
+requests, or end a card, after which the app asks as always; allowing something takes the display. Up to 0.16.0 the
+hooks carried the secret itself, in the user environment variable `STELLWERK_TOKEN`, which every program you started
+got; `stellwerk hooks install` removes it. The hub still takes such hooks until then.
+
+To renew both, stop Stellwerk, delete the token file, start it and set the hooks up again (`stellwerk stop`,
+`Remove-Item "$env:LOCALAPPDATA\stellwerk\token"`, `stellwerk start`, `stellwerk hooks install`).
 
 ## Configuration
 
@@ -657,7 +670,7 @@ Restart the hub after a change.
 | Path | What |
 |---|---|
 | `%APPDATA%\stellwerk\config.json` | Configuration |
-| `%LOCALAPPDATA%\stellwerk\token` | The hook token; only your Windows user can read it |
+| `%LOCALAPPDATA%\stellwerk\token` | The hub's secret, from which the hooks' token and the display's key are derived; only your Windows user can read it |
 | `%LOCALAPPDATA%\stellwerk\display.html` | The display's start file with the key that signs it in, written by the hub; only your Windows user can read it |
 | `%LOCALAPPDATA%\stellwerk\audit.jsonl` | Audit log: every permission request and every question held for the display, with the answers sent from there, with time, session (and its title), whose agent, project, tool, input and outcome; the hub reads its end at a start for the last decisions |
 | `%LOCALAPPDATA%\stellwerk\debug-raw.jsonl` | Raw hook data, only in debug mode |
@@ -673,8 +686,7 @@ Restart the hub after a change.
 | `%LOCALAPPDATA%\stellwerk\codex\hook.mjs` | The forwarder Codex' hooks run, if set up; the same place in every version |
 | `%LOCALAPPDATA%\stellwerk\releases\` | The releases set up by `stellwerk update`, one folder `stellwerk-X.Y.Z` each |
 | Tasks `Stellwerk hub`, `Stellwerk display` | Start with Windows, in the Task Scheduler |
-| `%USERPROFILE%\.claude\settings.json` | Claude Code's settings with the hooks; backups next to it as `settings.json.stellwerk-….bak` |
-| User environment variable `STELLWERK_TOKEN` | The token for Claude Code |
+| `%USERPROFILE%\.claude\settings.json` | Claude Code's settings with the hooks and their own token; backups next to it as `settings.json.stellwerk-….bak` |
 | Firewall rule `Stellwerk-block-inbound-4780` | Blocks the port for other machines |
 | `C:\Program Files\Stellwerk\LibreHardwareMonitor\` | LibreHardwareMonitor with its settings, if set up |
 | Task `Stellwerk hardware`, firewall rule `Stellwerk-block-inbound-8085` | Its start (run and ended by the hub), and its port closed to other machines |
@@ -684,11 +696,12 @@ Restart the hub after a change.
 
 - The hub listens on `127.0.0.1` only; the address is fixed in the code. The firewall rule is a second
   layer.
-- Hook requests need the token and `Content-Type: application/json` (otherwise 401 and 415). The content
+- Hook requests need the hooks' own token, which is good for nothing else (see [The hooks](#the-hooks)), and
+  `Content-Type: application/json` (otherwise 401 and 415). The content
   type makes a browser ask first (CORS preflight), which the hub never answers, so no web page can post
   events.
 - The display signs in before it gets anything: its start file, which only your Windows account can
-  read, posts a key derived from the hook token to the hub, and only that answer carries the page token
+  read, posts a key derived from the hub's secret to the hub, and only that answer carries the page token
   the WebSocket needs. The display keeps it in its tab's storage for the hub's address and port, which
   no other site or port can read, and sends it only in the WebSocket handshake. There is no cookie:
   browsers send cookies of `127.0.0.1` to every port, so another local service, also one of another
@@ -744,7 +757,7 @@ Restart the hub after a change.
   when it changed, and keeps only the names of projects and which chat belongs to which; the rest of the
   file (the app's drafts and window state) is not kept.
 - Codex events come through Stellwerk's forwarder to their own endpoint, with the same checks as the
-  others (token, content type, `Host`). The forwarder reads the hook token from the token file, talks
+  others (token, content type, `Host`). The forwarder derives the hook token from the token file, talks
   only to `127.0.0.1` and prints only the hub's answer.
 - `stellwerk update` takes a release only if it matches the `SHA256SUMS` next to it and unpacks it only
   into its own folder in `%LOCALAPPDATA%\stellwerk\releases`; it downloads nothing itself.
@@ -764,8 +777,8 @@ once a minute per reason and never with the token:
 
 | Message | What to do |
 |---|---|
-| `hook request without a token (401)` | Claude Code has no `STELLWERK_TOKEN`: run `stellwerk hooks install`, then restart the Claude app. |
-| `hook request with a wrong token (401)` | The token file was renewed: run `stellwerk hooks install` again, then restart the Claude app. |
+| `hook request without a token (401)` | Hooks from before 0.17.0, without their variable `STELLWERK_TOKEN`: run `stellwerk hooks install`. |
+| `hook request with a wrong token (401)` | The token file was renewed: run `stellwerk hooks install` again. |
 | `request with the Host header … (403)` | Open the display at `http://127.0.0.1:4780` or `http://localhost:4780`, not under another name. |
 | `display sign-in with a wrong key` | The token changed since the start file was opened: start the hub, then the display again. |
 | `display connection without the right page token` | Open the display with its start file (`%LOCALAPPDATA%\stellwerk\display.html`), or start the task "Stellwerk display" again. |
@@ -809,7 +822,7 @@ It stops Stellwerk, then removes the start with Windows and the hooks of Claude 
 step shows what it changes and asks first (`--yes` answers yes to all of them). The GitHub token, the
 API key of Uptime Kuma and the calendars go only if you say so, never with `--yes`. In a terminal opened as administrator
 it also removes LibreHardwareMonitor and the firewall rule; in any other it names the two commands for
-that. Your settings, the hook token, the audit log and the releases stay; it names the command that
+that. Your settings, the token file, the audit log and the releases stay; it names the command that
 removes them.
 
 Or step by step:

@@ -1,6 +1,6 @@
 // Codex runs this for each of its hook events (set up by `stellwerk codex install`; Codex' hooks are
-// commands, not HTTP). It passes the event on stdin to the hub on 127.0.0.1 with the hook token from the
-// token file and prints the hub's answer, which for a permission request is the decision.
+// commands, not HTTP). It passes the event on stdin to the hub on 127.0.0.1 with the hook token, derived from the
+// token file, and prints the hub's answer, which for a permission request is the decision.
 //
 // Codex never waits on it longer than it must: without a hub, a token or an answer in time it ends at once,
 // prints nothing and exits 0, and Codex goes on as without Stellwerk. It never prints the token.
@@ -12,6 +12,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -21,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 /** As in config.ts: the hub's address and its endpoint for Codex. */
 const HOST = '127.0.0.1';
 const CODEX_HOOK_PATH = '/hooks/codex';
-/** As in token.ts: the hook token. */
+/** As in token.ts: the secret in the token file. */
 const TOKEN = /^[0-9a-f]{64}$/;
 /** Larger events are not passed on (the hub takes at most 1 MB). */
 const MAX_INPUT = 1024 * 1024;
@@ -74,7 +75,7 @@ export interface ForwarderSettings {
 }
 
 /**
- * The token, the port and the hold time, from the files config.ts names; null without a token. Only these
+ * The hook token, the port and the hold time, from the files config.ts names; null without a token. Only these
  * two values of config.json count here. One the hub would not start with throws, and there is no answer.
  */
 export function forwarderSettings(env: NodeJS.ProcessEnv = process.env): ForwarderSettings | null {
@@ -84,9 +85,11 @@ export function forwarderSettings(env: NodeJS.ProcessEnv = process.env): Forward
   if (!fs.existsSync(tokenFile)) return null;
   const token = fs.readFileSync(tokenFile, 'utf8').trim();
   if (!TOKEN.test(token)) return null;
+  // As hookToken in hub.ts: the secret itself never leaves this program.
+  const own = createHmac('sha256', token).update('stellwerk hook').digest('hex');
   const text = fs.existsSync(configFile) ? fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, '') : '';
   const config = (text.trim() === '' ? {} : JSON.parse(text)) as Record<string, unknown>;
-  return { token, port: wholeNumber(config.port, 1024, 65535, 4780), holdSeconds: wholeNumber(config.codexHoldSeconds, 10, 35, 30) };
+  return { token: own, port: wholeNumber(config.port, 1024, 65535, 4780), holdSeconds: wholeNumber(config.codexHoldSeconds, 10, 35, 30) };
 }
 
 function wholeNumber(value: unknown, min: number, max: number, otherwise: number): number {

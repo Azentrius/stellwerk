@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.17.0 – 2026-12-29
+
+The hooks get a token of their own, which can only report. The one that can sign a display in stays in its file.
+
+- **A token that allows nothing.** Until now the hooks of Claude Code carried the hub's secret, from which the
+  display's key is derived. They took it from the user environment variable `STELLWERK_TOKEN`, so every program you
+  started had it, also the commands an agent runs. Now they carry a token derived from it, good only for reporting
+  events, written into the hooks themselves.
+- **No environment variable any more,** and no restart of the Claude app for it. This is also the way for macOS and
+  Linux, which have no such variable for apps.
+- **Run `stellwerk hooks install` once after the update** (`stellwerk status` says so). It replaces the hooks, hides
+  the token in the diff it shows, and removes the variable. Until then the old hooks go on working.
+- **The forwarder of Codex** sends the derived token as well. Its command stays the same, so Codex asks for nothing.
+- **`stellwerk status`** says when the hooks carry an old or a wrong token, when the variable is left over, and when
+  the hub is too old for the new hooks.
+
 ## 0.16.0 – 2026-12-28
 
 A turn that ended at an error says so, instead of standing there as "Working".

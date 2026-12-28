@@ -8,6 +8,10 @@ import path from 'node:path';
 import { HOOK_PATH, HOST, PERMISSION_HOOK_TIMEOUT_S, QUESTION_HOOK_PATH, QUESTION_HOOK_TIMEOUT_S } from '../config.ts';
 import { QUESTION_TOOL } from '../hub/questions.ts';
 
+/**
+ * The user environment variable that gave Claude Code the token before 0.17.0. Every program the user started
+ * had it, so it is no longer set; `hooks install` and `hooks uninstall` remove it.
+ */
 export const TOKEN_ENV = 'STELLWERK_TOKEN';
 export const DEFAULT_SETTINGS_FILE = path.join(os.homedir(), '.claude', 'settings.json');
 
@@ -36,13 +40,17 @@ export function questionHookUrl(port: number): string {
  */
 export const APP_SESSION_ENV = 'CLAUDE_CODE_HOST_SESSION_ID';
 
-function handler(port: number, timeout: number, url = hookUrl(port)) {
+/**
+ * `token` is the hooks' own (hookToken in hub.ts) and stands in the header as it is: Claude Code needs no
+ * environment variable for it, on no system, and it is good only for reporting events.
+ */
+function handler(port: number, token: string, timeout: number, url = hookUrl(port)) {
   return {
     type: 'http',
     url,
     timeout,
-    headers: { Authorization: `Bearer $${TOKEN_ENV}`, 'X-Stellwerk-App-Session': `$${APP_SESSION_ENV}` },
-    allowedEnvVars: [TOKEN_ENV, APP_SESSION_ENV],
+    headers: { Authorization: `Bearer ${token}`, 'X-Stellwerk-App-Session': `$${APP_SESSION_ENV}` },
+    allowedEnvVars: [APP_SESSION_ENV],
   };
 }
 
@@ -60,13 +68,13 @@ function handler(port: number, timeout: number, url = hookUrl(port)) {
  * a longer timeout. The first group gets them as well and gives them back at once; the answer of the second
  * counts. So nothing about permissions depends on it.
  */
-export function stellwerkHooks(port: number): Record<string, HookGroup[]> {
-  const status = () => [{ hooks: [handler(port, STATUS_TIMEOUT_S)] }];
+export function stellwerkHooks(port: number, token: string): Record<string, HookGroup[]> {
+  const status = () => [{ hooks: [handler(port, token, STATUS_TIMEOUT_S)] }];
   return {
     UserPromptSubmit: status(),
     PermissionRequest: [
-      { hooks: [handler(port, PERMISSION_HOOK_TIMEOUT_S)] },
-      { matcher: QUESTION_TOOL, hooks: [handler(port, QUESTION_HOOK_TIMEOUT_S, questionHookUrl(port))] },
+      { hooks: [handler(port, token, PERMISSION_HOOK_TIMEOUT_S)] },
+      { matcher: QUESTION_TOOL, hooks: [handler(port, token, QUESTION_HOOK_TIMEOUT_S, questionHookUrl(port))] },
     ],
     Notification: status(),
     Elicitation: status(),
@@ -80,7 +88,7 @@ export function stellwerkHooks(port: number): Record<string, HookGroup[]> {
     PostCompact: status(),
     SubagentStart: status(),
     SubagentStop: status(),
-    SessionEnd: [{ hooks: [handler(port, SESSION_END_TIMEOUT_S)] }],
+    SessionEnd: [{ hooks: [handler(port, token, SESSION_END_TIMEOUT_S)] }],
   };
 }
 
@@ -113,10 +121,10 @@ export function withoutStellwerkHooks(settings: Settings): Settings {
 }
 
 /** The settings with Stellwerk's hooks (replacing earlier ones), everything else unchanged. */
-export function withStellwerkHooks(settings: Settings, port: number): Settings {
+export function withStellwerkHooks(settings: Settings, port: number, token: string): Settings {
   const next = withoutStellwerkHooks(settings);
   const hooks = (typeof next.hooks === 'object' && next.hooks !== null ? next.hooks : {}) as Record<string, unknown>;
-  for (const [event, groups] of Object.entries(stellwerkHooks(port))) {
+  for (const [event, groups] of Object.entries(stellwerkHooks(port, token))) {
     const existing = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
     hooks[event] = [...existing, ...groups];
   }
@@ -126,6 +134,11 @@ export function withStellwerkHooks(settings: Settings, port: number): Settings {
 
 export function formatSettings(settings: Settings): string {
   return `${JSON.stringify(settings, null, 2)}\n`;
+}
+
+/** A line for the screen: the hooks' token is not shown. */
+export function hideToken(line: string): string {
+  return line.replace(/\bBearer [0-9a-f]{64}\b/g, 'Bearer (hidden)');
 }
 
 /** A line diff (longest common subsequence), each line prefixed with "  ", "- " or "+ ". */
