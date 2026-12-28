@@ -1,8 +1,8 @@
 // The design system's language for states, as the display speaks it: five kinds, each with its fixed icon,
 // always with a word. A state never stands in colour alone, and gold is never a state. An error the user
-// can fix says how, below what happened. The one place without room for the word is the checks of a pull
-// request: there the icon stands alone and the word becomes its name and tooltip (`stateIcon`), so the
-// repository can be read.
+// can fix says how, below what happened. Two places show the icon alone, and the word becomes its name and
+// tooltip (`stateIcon`): the checks of a pull request, and a session, whose details say the word. What a session
+// waits for shows with the same icon and its word in the column next to it.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -61,28 +61,36 @@ export function compacts(session: Pick<SessionView, 'status' | 'compacting'>, no
   return session.compacting !== null && now - session.compacting >= COMPACTING_SHOWN_AFTER_MS;
 }
 
+const STATUS_ICON: Record<'working' | 'done' | 'unknown' | 'ended', IconName> = {
+  working: 'pending',
+  done: 'check',
+  // Remembered from before the hub started.
+  unknown: 'history',
+  ended: 'stop-circle',
+};
+
 /**
- * What a session's row says about its state. In colour, as a label, only what is for somebody: a request, an
- * answer, a turn newly done (seen.ts). What works, is done, was stopped or ended stays without judgement and is
- * plain text in the row. A turn that is done says how it ended, when there is more to say.
+ * What a session's row says about its state. In colour only what is for somebody: a request, an answer, a turn
+ * newly done (seen.ts). What works, is done, was stopped or ended stays without judgement, each with an icon of
+ * its own, as the row has no word. A turn that is done says how it ended, when there is more to say.
  */
 export function sessionState(session: Pick<SessionView, 'status' | 'waitingFor' | 'stopped' | 'background'>, newlyDone: boolean, texts: Texts): State {
   const { status } = session;
   if (status === 'waiting') return state('info', texts.waitingFor[session.waitingFor ?? 'question']);
   if (status === 'permission') return state('warning', texts.waitingFor.permission);
   if (newlyDone) return state('success', texts.newlyDone);
-  if (status === 'done' && session.stopped) return state('neutral', texts.stopped);
-  if (status === 'done' && session.background > 0) return state('neutral', texts.stillRunning);
-  return state('neutral', texts.status[status]);
+  if (status === 'done' && session.stopped) return state('neutral', texts.stopped, 'stop');
+  if (status === 'done' && session.background > 0) return state('neutral', texts.stillRunning, 'clock');
+  return state('neutral', texts.status[status], STATUS_ICON[status]);
 }
 
 /**
- * How a session handles permissions, as a label: only for the mode that runs everything unchecked. The other
- * modes in which requests pass Stellwerk by are a word in the session's row; the user chose them, and a colour
- * that is always there says nothing.
+ * How a session handles permissions, in its row: only for the mode that runs everything unchecked, with an open lock,
+ * as the triangle there means a request. The other modes stand in its details alone; the user chose them, and
+ * what is always there says nothing.
  */
 export function modeState(mode: SessionMode | null, texts: Texts): State | null {
-  return mode === 'bypassPermissions' ? state('warning', texts.modes[mode].short) : null;
+  return mode === 'bypassPermissions' ? { tone: 'warning', icon: 'lock-open', text: texts.modes[mode].short } : null;
 }
 
 /** What a card asks for when it is a question: never to be taken for a permission. */

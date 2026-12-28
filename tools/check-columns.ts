@@ -39,7 +39,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const AGENTS: ListSpec = {
   list: '#agents',
   entries: '.agent',
-  parts: ['.entry__name', '.agent__state', '.az-label'],
+  parts: ['.entry__name', '.entry__icon', '.entry__time'],
   name: '.entry__name',
   fixed: { title: 'agents-title' },
 };
@@ -466,6 +466,8 @@ try {
   // A session's details: a tap opens them below it and the next closes them; so do Enter and Space.
   // The topmost session, once the list is back at its start.
   let NAME = '';
+  /** The state, the project, the agent, the context, the last tool, the folder and the session's id. */
+  const TERMS = 7;
   const session = () =>
     browser.call<{ box: Box; inView: boolean; expanded: string | null; terms: string[]; folder: string; focused: boolean } | null>(
       `(name) => {
@@ -480,7 +482,7 @@ try {
         inView: r.top >= list.top && r.top + 40 <= list.bottom && hit !== null && item.contains(hit),
         expanded: item.getAttribute('aria-expanded'),
         terms: details && details.getClientRects().length > 0 ? [...details.querySelectorAll('dt')].map((n) => n.textContent) : [],
-        folder: details?.querySelector('dd')?.textContent ?? '',
+        folder: details?.querySelector('dd.az-mono')?.textContent ?? '',
         focused: document.activeElement === item,
       };
     }`,
@@ -496,7 +498,7 @@ try {
     return now?.expanded === 'true' && now.terms.length > 0 ? now : null;
   });
   check(
-    one.terms.length === 6 && /^(Folder|Ordner)$/.test(one.terms[0]!) && one.folder.startsWith('C:\\Projects\\'),
+    one.terms.length === TERMS && /^(State|Zustand)$/.test(one.terms[0]!) && one.folder.startsWith('C:\\Projects\\'),
     `a tap opens its details below it: ${one.terms.join(', ')}; folder ${one.folder}`,
   );
   await tap(browser, (one.box.left + one.box.right) / 2, (one.box.top + one.box.bottom) / 2);
@@ -517,7 +519,7 @@ try {
   });
   await pause(400);
   one = (await session())!;
-  check(one.expanded === 'true' && one.terms.length === 6, 'a press held over a render opens them, once');
+  check(one.expanded === 'true' && one.terms.length === TERMS, 'a press held over a render opens them, once');
   const kept = await overRenders(2500);
   one = (await session())!;
   check(kept.renders >= 2 && one.expanded === 'true' && one.focused, `open, they stay open over ${kept.renders} renders, the session keeps the focus`);
@@ -529,7 +531,7 @@ try {
   });
   check(one.focused, 'Space closes them, the focus stays');
   await press(browser, 'Enter', 13, '\r');
-  await until('Enter opens them again', async () => (await session())?.terms.length === 6);
+  await until('Enter opens them again', async () => (await session())?.terms.length === TERMS);
   await press(browser, 'Enter', 13, '\r');
   await until('and Enter closes them', async () => (await session())?.terms.length === 0);
   check(true, 'Enter opens and closes them as well');

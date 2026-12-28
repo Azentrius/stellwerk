@@ -28,7 +28,7 @@ function assertSpoken(s: State): void {
   assert.ok(s.text.trim().length > 0, 'every state has a word');
   assert.equal(s.text[0], s.text[0]!.toUpperCase(), `a label starts with a capital: ${s.text}`);
   if (s.tone === 'neutral') {
-    assert.ok(s.icon === null || s.icon === 'ban' || s.icon === 'pending', `neutral states go without an icon, with ban or pending: ${s.icon}`);
+    assert.ok(!(Object.values(FIXED_ICON) as (string | null)[]).includes(s.icon), `a neutral state has no icon that means a judgement: ${s.icon}`);
   } else {
     assert.equal(s.icon, FIXED_ICON[s.tone], `${s.tone} has its fixed icon`);
   }
@@ -46,10 +46,25 @@ test('sessions: a finished turn says when it was stopped or left something runni
   }
 });
 
-test('modes: only the one that runs everything unchecked has a label', () => {
+test('sessions: a row has no word for its state, so each state has an icon, and those without a colour one of their own', () => {
+  const quiet = [
+    sessionState(session('working'), false, en),
+    sessionState(session('done'), false, en),
+    sessionState(session('done', { stopped: 'user' }), false, en),
+    sessionState(session('done', { background: 1 }), false, en),
+    sessionState(session('unknown'), false, en),
+    sessionState(session('ended'), false, en),
+  ];
+  assert.deepEqual(quiet.map((s) => s.icon), ['pending', 'check', 'stop', 'clock', 'history', 'stop-circle']);
+  for (const status of STATUSES) assert.notEqual(sessionState(session(status), false, en).icon, null);
+});
+
+test('modes: only the one that runs everything unchecked needs attention', () => {
   const tones = (['default', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions', 'auto_review'] as const).map((mode) => modeState(mode, en)?.tone);
   assert.deepEqual(tones, [undefined, undefined, undefined, undefined, undefined, 'warning', undefined]);
   assert.equal(modeState(null, en), null);
+  // The triangle in a row means a request that waits.
+  assert.deepEqual(modeState('bypassPermissions', en), { tone: 'warning', icon: 'lock-open', text: 'Unchecked' });
 });
 
 test('models read as people say them; names of another form stay as they are', () => {

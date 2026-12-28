@@ -1,9 +1,10 @@
 // The display at a glance in a real Edge at 1920×720: while nothing needs the person, nothing is coloured and no
-// number stands at "waiting for you"; eight sessions show without scrolling, each in two lines, with its last
-// words; a session that comes to its end is newly done, on top, and says what it said last, also after the page
-// was loaded again, until somebody taps it; one that asks something in the app stands above it and is counted;
-// one that stops asking for permission is the only mode in colour. Long names show in full and a state is never
-// cut; sessions of the same name are told apart in the list, on a card and among the answers; a compaction is said
+// number stands at "waiting for you"; eight sessions show without scrolling, each on one row that says its state
+// with an icon and its name, and how long from a minute on; a session that comes to its end is newly done, on
+// top, and says what it said last, also after the page was loaded again, until somebody taps it; one that asks
+// something in the app stands above it and is counted. What a row leaves out its details say in words: the
+// state, the project, the model, the effort and the mode, and all of a name too long for two lines. Sessions of
+// the same name are told apart in the list, on a card and among the answers; a compaction is said
 // in grey while it lasts, and the context is empty after it. An isolated hub with a made-up token; the
 // answers of GitHub and Uptime Kuma are made up here, nothing goes online. Needs the display built (npm run
 // build) and Edge.
@@ -40,7 +41,10 @@ const kumaFetch = (async () => new Response('# TYPE monitor_status gauge\nmonito
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-overview-'));
 const token = randomBytes(32).toString('hex');
 const sessionsFile = path.join(dir, 'sessions.json');
+/** How far the hub's clock is put forward, so that nobody has to wait for a minute to pass. */
+let ahead = 0;
 const hub = await startHub({
+  now: () => Date.now() + ahead,
   // The checks open nothing on this machine.
   open: () => {},
   port: 0,
@@ -81,6 +85,8 @@ try {
     name: string;
     coloured: string[];
     text: string;
+    time: string;
+    icon: string;
     height: number;
     whole: boolean;
     box: Box;
@@ -90,13 +96,15 @@ try {
     browser.evaluate<{ rows: Row[]; scrolls: number; waiting: string; status: string[]; hub: boolean; pulls: number; column: string[] }>(`(() => {
       const list = document.querySelector('#agents');
       const area = list.getBoundingClientRect();
-      // Labels in a colour other than the neutral one, by their words.
-      const coloured = (node) => [...node.querySelectorAll('.az-label')].filter((n) => /az-label--(info|success|warning|danger)/.test(n.className)).map((n) => n.textContent);
+      // Labels in a colour other than the neutral one by their words, and a session's icon by its name.
+      const coloured = (node) => [...node.querySelectorAll('.az-label, .agent .entry__icon')]
+        .filter((n) => /(az-label|entry__icon)--(info|success|warning|danger)/.test(n.className)).map((n) => n.textContent || n.getAttribute('aria-label'));
       return {
         rows: [...list.querySelectorAll('.agent')].map((n) => {
           const r = n.getBoundingClientRect();
           return {
             name: n.querySelector('.entry__name').textContent, coloured: coloured(n), text: n.textContent, height: r.height,
+            time: n.querySelector('.entry__time')?.textContent ?? '', icon: n.querySelector('.entry__icon')?.getAttribute('aria-label') ?? '',
             whole: r.top >= area.top - 0.5 && r.bottom <= area.bottom + 0.5,
             box: { top: r.top, bottom: Math.min(r.bottom, r.top + 60), left: r.left, right: r.right }, expanded: n.getAttribute('aria-expanded') === 'true',
           };
@@ -126,6 +134,19 @@ try {
   check(s.waiting === '', 'no number stands at "waiting for you", although a pull request is open');
   check(s.column.length === 0 && s.status.length === 0 && !s.hub, 'no colour in the other columns either, and no line says that the hub is connected');
 
+  check(s.rows.every((r) => r.text === r.name && /^(Working|Arbeitet)$/.test(r.icon)), `each says its name and, with an icon, that it works (${s.rows[0]!.icon})`);
+
+  // ---------- how long: from a minute on ----------
+  ahead = 5 * 60_000;
+  await send(1, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, ...run('auto') });
+  s = await until('five minutes later the others say how long', async () => {
+    const now = await seen();
+    return now.rows.filter((r) => r.time !== '').length === SESSIONS - 1 ? now : null;
+  });
+  check(rowOf(s.rows, 1).time === '' && s.rows.filter((r) => r.time === '5 min').length === SESSIONS - 1, 'without an event for five minutes a session says so, the one just heard of does not');
+  for (let n = 2; n <= SESSIONS; n++) await send(n, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, ...run(modes[n % modes.length]!) });
+  await until('all of them reported again', async () => (await seen()).rows.every((r) => r.time === ''));
+
   // ---------- one comes to its end: newly done until somebody looks ----------
   const WORDS = 'All eight levels run. Shall I build the harbour next?';
   await send(5, { hook_event_name: 'Stop', last_assistant_message: `## Result\n\nThe tests are green.\n\n**All eight levels** run. Shall I build the harbour next?`, ...run('auto') });
@@ -134,7 +155,7 @@ try {
     return rowOf(now.rows, 5).coloured.length === 1 ? now : null;
   });
   await screenshot(browser, shots, 'newly-done');
-  check(/^(Newly done|Neu fertig) · /.test(rowOf(s.rows, 5).coloured[0]!), `a session that came to its end is newly done ("${rowOf(s.rows, 5).coloured[0]}")`);
+  check(/^(Newly done|Neu fertig)$/.test(rowOf(s.rows, 5).coloured[0]!), `a session that came to its end is newly done ("${rowOf(s.rows, 5).coloured[0]}")`);
   check(s.rows[0]!.name === name(5), 'it stands on top');
   check(rowOf(s.rows, 5).text.includes(WORDS), 'and says what it said last, without its marks and headings');
   check(s.waiting === '', 'it is not counted as waiting');
@@ -178,51 +199,71 @@ try {
   check(s.rows[0]!.name === name(3) && s.rows[1]!.name === name(6), 'the one that asks stands above the one newly done');
   check(/^1\b/.test(s.waiting), `and is counted as waiting ("${s.waiting}")`);
 
-  // ---------- one that no longer asks for permission ----------
+  // A session that skips every check: an open lock, which is no triangle, as that means a request.
   await send(7, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' }, ...run('bypassPermissions') });
-  s = await until('the mode without permission requests shows', async () => {
-    const now = await seen();
-    return rowOf(now.rows, 7).coloured.length === 1 ? now : null;
-  });
-  check(s.rows.filter((r) => r.coloured.length > 0).length === 3, `a session that never asks says so in colour ("${rowOf(s.rows, 7).coloured[0]}")`);
-
-  // A label makes no row higher: with a last word the row has a third line, without one it stays as it was.
   await send(8, { hook_event_name: 'Stop', ...run('default') });
   s = await until('one ends without a word', async () => {
     const now = await seen();
-    return rowOf(now.rows, 8).coloured.length === 1 ? now : null;
+    return rowOf(now.rows, 8).coloured.length === 1 && rowOf(now.rows, 7).coloured.length === 1 ? now : null;
   });
   await screenshot(browser, shots, 'labels');
+  check(s.rows.filter((r) => r.coloured.length > 0).map((r) => r.name).sort().join() === [3, 6, 7, 8].map(name).join(), 'in colour are only the one that asks, the two newly done and the one that skips every check');
+  check(/^(Unchecked|Ungeprüft)$/.test(rowOf(s.rows, 7).coloured[0]!) && /^(Working|Arbeitet)$/.test(rowOf(s.rows, 7).icon), `that one has an icon for it besides its state (${rowOf(s.rows, 7).coloured[0]})`);
   const heights = [7, 8].map((n) => rowOf(s.rows, n).height);
-  check(heights.every((height) => Math.abs(height - plain) < 1), `a label makes no row higher (${heights.map(Math.round).join(', ')} px, ${Math.round(plain)} without)`);
+  check(heights.every((height) => Math.abs(height - plain) < 1), `a state in colour makes no row higher (${heights.map(Math.round).join(', ')} px, ${Math.round(plain)} without)`);
+
+  // ---------- what a row leaves out, its details say ----------
+  const PROMPT = 'Play through all eight levels of the harbour build in the browser, write down what does not work, what is slow and what nobody would understand without help';
+  await send(7, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, session_title: PROMPT, ...run('bypassPermissions') });
+  const prompted = () =>
+    browser.evaluate<{ box: Box; text: string; cut: boolean; details: string } | null>(`(() => {
+      const n = [...document.querySelectorAll('#agents .agent')].find((n) => n.querySelector('.entry__name').textContent === ${JSON.stringify(PROMPT)});
+      if (!n) return null;
+      const title = n.querySelector('.entry__name');
+      const r = n.getBoundingClientRect();
+      return { box: { top: r.top, bottom: r.top + 60, left: r.left, right: r.right }, text: n.textContent,
+        cut: title.scrollHeight > title.clientHeight + 1, details: n.querySelector('.agent__details')?.textContent ?? '' };
+    })()`);
+  let p = (await until('the session named by its prompt shows', prompted))!;
+  check(p.cut && p.text === PROMPT, 'a name too long for two lines is cut; the row says nothing else');
+  const place = p.box;
+  await tap(browser, (place.left + place.right) / 2, (place.top + place.bottom) / 2);
+  p = await until('its details open', async () => {
+    const now = await prompted();
+    return now?.details ? now : null;
+  });
+  await screenshot(browser, shots, 'details');
+  check(!p.cut, 'open, it shows its whole name');
+  check(/(Working|Arbeitet) · /.test(p.details) && p.details.includes('overview'), 'its details say the state in words and the project');
+  check(/Claude · Opus 5\.6 · (high|hoch)/.test(p.details) && /unchecked|ungeprüft/.test(p.details), 'and the agent with model and effort, and the mode');
+  await tap(browser, (place.left + place.right) / 2, (place.top + place.bottom) / 2);
+  await send(7, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, ...run('bypassPermissions') });
 
   // ---------- names in full, sessions of the same name, a compaction ----------
   const LONG = 'Import the price list from the supplier portal';
   const twin = (n: number, body: Record<string, unknown>) => hook(hub.port, token, `twin-${n}`, { cwd: 'C:\\Projects\\shop-api', ...body });
   await send(1, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, session_title: LONG, ...run('auto') });
-  // The worst case: a long project, the mode with a label, and newly done.
-  await send(2, { hook_event_name: 'Stop', session_title: `${LONG} again`, cwd: 'C:\\Projects\\a-project-with-quite-a-long-name', ...run('bypassPermissions') });
+  await send(2, { hook_event_name: 'Stop', session_title: `${LONG} again`, cwd: 'C:\\Projects\\supplier-portal-importer', ...run('bypassPermissions') });
   await twin(1, { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
   await twin(2, { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
   const request = twin(1, { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test' } });
   await twin(2, { hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which list first?', options: [{ label: 'A' }, { label: 'B' }] }] } });
   const lines = () =>
-    browser.evaluate<{ rows: Array<{ name: string; extra: string; state: string; cut: string[]; height: number; percent: string }>; card: string; answer: string; cut: string[]; count: string }>(`(() => {
+    browser.evaluate<{ rows: Array<{ name: string; extra: string; state: string; gap: number; cut: string[]; height: number; percent: string }>; card: string; answer: string; cut: string[]; count: string }>(`(() => {
       const cutIn = (node, names) => names.filter((name) => {
         const n = node.querySelector(name);
         if (!n) return false;
         const r = n.getBoundingClientRect();
-        return n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== 'inline' || r.right > node.getBoundingClientRect().right + 0.5;
+        return (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1) && getComputedStyle(n).display !== 'inline' || r.right > node.getBoundingClientRect().right + 0.5;
       });
       const text = (node, name) => node.querySelector(name)?.textContent ?? '';
       const card = document.querySelector('#queue .card');
       const answer = [...document.querySelectorAll('#answers .answer')].find((n) => n.querySelector('.entry__name').textContent === 'shop-api');
       return {
         rows: [...document.querySelectorAll('#agents .agent')].map((n) => {
-          const bottom = n.querySelectorAll('.entry__line')[1];
-          const state = bottom.lastElementChild;
-          state.dataset.state = '';
-          return { name: text(n, '.entry__name'), extra: text(n, '.entry__extra'), state: state.textContent, cut: cutIn(n, ['.entry__name', '.entry__extra', '[data-state]']), height: n.getBoundingClientRect().height, percent: text(n, '.meter__value') };
+          const behind = n.querySelector('.entry__extra')?.getBoundingClientRect().left ?? 0;
+          return { gap: behind - n.querySelector('.entry__name').getBoundingClientRect().right, name: text(n, '.entry__name'), extra: text(n, '.entry__extra'), state: n.querySelector('.entry__icon').getAttribute('aria-label'),
+            cut: cutIn(n, ['.entry__name', '.entry__extra', '.entry__time']), height: n.getBoundingClientRect().height, percent: text(n, '.meter__value') };
         }),
         card: card ? text(card, '.card__extra') : '',
         answer: answer ? text(answer, '.entry__extra') : '',
@@ -236,9 +277,10 @@ try {
   });
   await screenshot(browser, shots, 'names');
   const long = l.rows.filter((r) => r.name.startsWith(LONG));
-  check(long.length === 2 && long.every((r) => r.cut.length === 0), `long names show in full, also next to a label and a long project (${long.map((r) => r.cut.join(' ') || 'whole').join(', ')})`);
-  check(l.rows.every((r) => r.cut.length === 0 && r.state !== ''), 'no name and no state is cut');
-  check(Math.abs(long[0]!.height - plain) < 1 && Math.abs(long[1]!.height - plain) < 1, `they take no more room (${long.map((r) => Math.round(r.height)).join(', ')} px)`);
+  check(long.length === 2 && long.every((r) => r.cut.length === 0), `long names show in full (${long.map((r) => r.cut.join(' ') || 'whole').join(', ')})`);
+  check(l.rows.every((r) => r.cut.length === 0 && r.state !== ''), 'nothing of any row is cut, and each says its state');
+  check(l.rows.filter((r) => r.extra !== '').every((r) => r.gap >= 0 && r.gap < 30), 'what tells two of the same name apart stands right behind it');
+  check(long.every((r) => r.height < plain + 30), `they take one more line at most (${long.map((r) => Math.round(r.height)).join(', ')} px, ${Math.round(plain)} for a short one)`);
   const twins = l.rows.filter((r) => r.name === 'shop-api').map((r) => r.extra);
   check(twins.length === 2 && twins[0] !== '' && twins[1] !== '' && twins[0] !== twins[1], `two sessions of the same name are told apart (${twins.join(', ')})`);
   check(l.rows.filter((r) => r.extra !== '').length === 2, 'the others have nothing behind their name');
@@ -247,7 +289,7 @@ try {
 
   hub.board.setContext('overview-1', { used: 900_000, size: 1_000_000 });
   await send(1, { hook_event_name: 'PreCompact', trigger: 'auto', session_title: LONG });
-  const compacting = /^(Compacting|Verdichtet) · \d+ s$/;
+  const compacting = /^(Compacting|Verdichtet)$/;
   l = await until('the compaction shows', async () => {
     const now = await lines();
     return now.rows.some((r) => compacting.test(r.state)) ? now : null;

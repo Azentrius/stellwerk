@@ -8,21 +8,37 @@ requests right there. Like a dispatcher who sees every train on the track diagra
 
 ## What it does
 
-- **Every session at a glance.** In the left column, each session in two lines: its name, which has the first
-  line for itself; below it the project, the model and effort (and whose agent it is, where the model does not
-  say it), and at the right its state with since when (approval, waiting for you, newly done, working, done).
+- **Every session at a glance.** In the left column each session on one row, with as few words as it takes: an
+  icon for its state, its name on up to two lines, how long (from a minute on), and how full its context is.
+  A tap opens its details, which say it all in words: the state, the project, the agent with model and effort,
+  how it handles permissions, the tool it used last.
+
+  | Icon | State |
+  |---|---|
+  | yellow triangle | waits for your approval; the card stands in the middle |
+  | violet "i" | waits for your answer |
+  | green circle with a check mark | newly done, until you tap it |
+  | grey hourglass | at work |
+  | grey arrows | its context is being compacted |
+  | grey check mark | done |
+  | grey clock | done, and something still runs in the background |
+  | grey square | stopped |
+  | grey clock with an arrow | not known: remembered from before the hub started |
+  | grey circle with a square | ended |
+  | yellow open lock, at the right | runs everything unchecked (the mode "bypass permissions") |
+
   The most urgent first, in each group the longest first. Only what needs you is in colour; what runs normally
   is grey. Sessions of the same name have behind it what tells them apart, also on their cards: the folder,
   or since when the hub knows them ("since 14:05"). Sessions that ended, and those done or unknown
   without an event for 30 minutes, wait behind one line at the foot ("8 ended or at rest"), which a tap opens.
   After a restart of the hub the sessions of the last 12 hours are there again, grey and "unknown", until each
   sends its next event; their open requests are not, as those went back to the app when the hub stopped.
-- **How full the context is.** In front of each session the percentage of its context window that is
-  used, 0 to 100 %, over a thin line; from 80 % it needs attention, from 90 % it is red (the app
-  compacts the context at about 97 %). The hub takes the token counts of
+- **How full the context is.** At the right of each session a thin line shows how much of its context window is
+  used. From 80 % it needs attention and shows the percentage, from 90 % it is red (the app
+  compacts the context at about 97 %); the details always say it. The hub takes the token counts of
   the last answer from the session's transcript, and the window's size from what the agent names
-  (see `contextWindows` under [Configuration](#configuration)). While Claude Code compacts a session, it says
-  "Compacting" with how long; after that its percentage stays empty until the next answer, since the old one is
+  (see `contextWindows` under [Configuration](#configuration)). While Claude Code compacts a session, its
+  icon is two arrows; after that its line is gone until the next answer, since the old value is
   no longer true. The details say when it was compacted last, by hand or by itself. This needs the hooks of
   0.15.0 (`stellwerk hooks install`); Codex' compactions are not shown.
 - **Newly done, with its last words.** A session whose turn came to its end is marked "Newly done" until you
@@ -82,11 +98,10 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   requests of the last 24 hours (at most ten): what, when, whose session, and how each ended. A tap opens
   them over the requests, which keep their place; the next tap closes them, and so do a minute without a
   touch and a new request. A restart of the hub keeps them (they come from the audit log).
-- **What it runs with, and how its turn ended.** Below its name each session names its model and effort
-  ("Opus 5.6 · high") and its mode when it is not the asking one. In most of these modes requests pass
-  Stellwerk by, some or all of them (accept edits, auto, never ask, and Codex' own review), so from such a
-  session no card may ever come; the mode that skips every check ("Unchecked") is marked in the colour of
-  attention. A finished turn says when
+- **What it runs with, and how its turn ended.** A session's details name its model ("Opus 5.6"), its effort
+  and its mode. In most modes but the asking one requests pass Stellwerk by, some or all of them (accept edits,
+  auto, never ask, and Codex' own review), so from such a session no card may ever come; the mode that skips
+  every check has a yellow open lock in the row as well. A finished turn says when
   something still runs in the background, and when it was stopped; the details say by whom. Sessions of
   Claude Code need the hooks of 0.12.0 for the stop (`stellwerk hooks install`).
 - **Open it where it is.** In a session's details a button opens it in its app: a session of the Claude
@@ -120,10 +135,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.15.0.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.15.0.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.15.0.zip -DestinationPath .
-cd stellwerk-0.15.0
+(Get-FileHash stellwerk-0.15.1.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.15.1.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.15.1.zip -DestinationPath .
+cd stellwerk-0.15.1
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -177,7 +192,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.15.0.zip
+stellwerk update stellwerk-0.15.1.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -203,12 +218,12 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.15.0"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.15.1"
 npm link
 ```
 
 When a version adds hooks for Claude Code, `stellwerk status` says so after the update; run
-`stellwerk hooks install` then (last: 0.13.0, for the questions).
+`stellwerk hooks install` then (last: 0.15.0, for compactions).
 
 Do the `npm link` after each update: the next one removes this folder, and a link to it would stop working.
 
@@ -481,7 +496,7 @@ How Codex differs:
   chat from Codex' session index, so it stands in bold above the project, as for every other session.
   A new chat gets its name a few seconds after the first prompt, a renamed one its new name.
 - The project below is the one the Codex app files the chat under, from the app's state file, not the
-  folder; a chat without a project shows no second line.
+  folder; a chat without a project shows none.
 - The context meter uses the window Codex records with its token counts.
 - With its token counts Codex also records how much of your plan's limits is used (see
   [Plan usage](#plan-usage)).
