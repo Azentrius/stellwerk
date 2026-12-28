@@ -4,30 +4,36 @@ A signal box for your AI agents: a desk display for a wide second screen (made f
 for touch) that shows every running Claude Code and Codex session and lets you answer their permission
 requests right there. Like a dispatcher who sees every train on the track diagram and sets the signals.
 
-![The display at 1920×720: the sessions with how full their context is on the left, what waits for you next to them, Uptime Kuma's monitors with the failing ones on top, clock, hub, hardware and plan usage on the right](docs/display.png)
+![The display at 1920×720: on the left the sessions with how full their context is, those that wait for you and those newly done on top with their last words; next to them the card of a permission request and the questions waiting in the app; on the right the clock, the failing monitors and the hardware values](docs/display.png)
 
 ## What it does
 
-- **Every session at a glance.** In the left column, each session with its name (bold) and project, and
-  its status: waiting for approval, waiting for you, working, done, ended. With whose agent it is
-  ("Claude", "Codex", all alike), the number of running subagents and the time of the last activity. The
-  most urgent first. Sessions done or unknown without an event for 30 minutes wait behind one line at the
-  foot ("8 more at rest"), which a tap opens. After a restart of the hub the sessions of the last 12 hours
-  are there again, grey and "unknown", until each sends its next event; their open requests are not, as
-  those went back to the app when the hub stopped.
+- **Every session at a glance.** In the left column, each session in two lines: its name and its state with
+  since when (approval, waiting for you, newly done, working, done), below it the project, whose agent it is
+  ("Claude", "Codex"), its model and effort. The most urgent first, in each group the longest first. Only
+  what needs you is in colour; what runs normally is grey. Sessions that ended, and those done or unknown
+  without an event for 30 minutes, wait behind one line at the foot ("8 ended or at rest"), which a tap opens.
+  After a restart of the hub the sessions of the last 12 hours are there again, grey and "unknown", until each
+  sends its next event; their open requests are not, as those went back to the app when the hub stopped.
 - **How full the context is.** In front of each session the percentage of its context window that is
   used, 0 to 100 %, over a thin line; from 80 % it needs attention, from 90 % it is red (the app
   compacts the context at about 97 %). The hub takes the token counts of
   the last answer from the session's transcript, and the window's size from what the agent names
   (see `contextWindows` under [Configuration](#configuration)).
-- **Permission requests on the display.** Each request becomes a card with the complete input: a shell
-  command in full, a file change with path and content, an MCP call with server, tool and parameters.
+- **Newly done, with its last words.** A session whose turn came to its end is marked "Newly done" until you
+  tap it, open it from here or give it its next prompt, also after the display was loaded again. It shows
+  the last one or two sentences the agent said, and one that waits for you its question or else its last
+  words, so you can tell from the desk what it is about. The hub keeps them in memory only, in no file and
+  no log; whoever sees the display can read them.
+- **Permission requests on the display.** Each request becomes a card with the complete input in one box: a
+  shell command in full, a file change with path and content, an MCP call with server, tool and parameters.
+  Nothing is folded away, and the buttons are always in view below it.
   Characters that hide or reverse text are written out (‹U+202E›), and the card says so.
   **Allow**, **Deny**, or **In the app** to leave it to the Claude app. The oldest request is on top and
   the only one with a filled **Allow**; each card shows how long it has been waiting and how much of the
-  hold time is left. A command longer than its box says that it goes on below, and **Allow** waits until
-  its end was in view. A card that has only just come or moved takes no tap for a moment, so a tap meant for
-  something else allows nothing.
+  hold time is left. An input longer than its box says that it goes on below, and **Allow** waits until
+  its end was in view, for a file change as for a command. A card that has only just come or moved takes no
+  tap for a moment, so a tap meant for something else allows nothing.
 - **The app works as before.** The Claude desktop app shows its own card at the same time, and whichever
   decides first counts. If nobody decides on the display within the hold time (60 s), the request goes
   back to the app. If the hub is not running, Claude Code simply asks in the app, without error messages.
@@ -46,12 +52,13 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   [Plan usage](#plan-usage)).
 - **Open pull requests, if you like.** With a read-only GitHub token, the open pull requests of one
   owner (all repositories) are listed too, each with the state of its Actions runs, drafts and conflicts
-  marked; Dependabot's of a repository stand behind one line.
+  named; Dependabot's stand behind one line. While a card is there, they give way to it behind a line at the
+  foot, which a tap opens.
 - **A newer release.** With the same token, the status column says when a newer release of Stellwerk is
   out, with the command that sets it up (see [Updating](#updating)).
 - **Hardware, if you like.** Load and temperature of processor and graphics card and the memory in use,
   from LibreHardwareMonitor, which Stellwerk sets up for you.
-- **Monitors, if you like.** The monitors of your Uptime Kuma in their own column: what is down stands
+- **Monitors, if you like.** The monitors of your Uptime Kuma in the status column: what is down stands
   out, what works is only a number (see [Uptime Kuma](#uptime-kuma)).
 - **Calendar and tasks, a swipe away, if you like.** A second page left of the status column: today's
   and the next six days' events of your calendars with the one running now and the next one, the open
@@ -69,10 +76,11 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   requests of the last 24 hours (at most ten): what, when, whose session, and how each ended. A tap opens
   them over the requests, which keep their place; the next tap closes them, and so do a minute without a
   touch and a new request. A restart of the hub keeps them (they come from the audit log).
-- **What it runs with, and how its turn ended.** Below its state each session names its model and effort
-  ("Opus 5.6 · high") and, as a label, its mode when it is not the asking one. The modes in which requests
-  pass Stellwerk by, some or all of them (accept edits, auto, never ask, bypass, and Codex' own review), are
-  marked in the colour of attention: from such a session no card may ever come. A finished turn says when
+- **What it runs with, and how its turn ended.** Below its name each session names its model and effort
+  ("Opus 5.6 · high") and its mode when it is not the asking one. In most of these modes requests pass
+  Stellwerk by, some or all of them (accept edits, auto, never ask, and Codex' own review), so from such a
+  session no card may ever come; the mode that skips every check ("Unchecked") is marked in the colour of
+  attention. A finished turn says when
   something still runs in the background, and when it was stopped; the details say by whom. Sessions of
   Claude Code need the hooks of 0.12.0 for the stop (`stellwerk hooks install`).
 - **Open it where it is.** In a session's details a button opens it in its app: a session of the Claude
@@ -106,10 +114,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.13.1.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.13.1.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.13.1.zip -DestinationPath .
-cd stellwerk-0.13.1
+(Get-FileHash stellwerk-0.14.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.14.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.14.0.zip -DestinationPath .
+cd stellwerk-0.14.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -163,7 +171,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.13.1.zip
+stellwerk update stellwerk-0.14.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -189,7 +197,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.13.1"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.14.0"
 npm link
 ```
 
@@ -263,9 +271,8 @@ request on its own, which alone says whether it can be merged. For a
 personal account it adds the private repositories of that owner the token may see, which GitHub's list
 of a user's repositories leaves out. Lists longer than one page are read to the end, following GitHub's
 links only on `api.github.com`; more than 1000 entries in one list are reported as a problem instead of
-showing an incomplete list. Each pull request is one line; the icon in front of its title stands for its
-checks (its word is the tooltip and the name a screen reader reads), so repository, number and author
-have room:
+showing an incomplete list. Each pull request has two lines: its title, and below it its repository and
+number and its checks in words. The icon in front stands for the checks as well:
 
 | Icon | Checks |
 |---|---|
@@ -274,17 +281,22 @@ have room:
 | grey hourglass: running | runs still going, or waiting for approval |
 | none | no runs |
 
-Two marks can stand in front of the title, as icons: an attention triangle says that GitHub cannot merge
-a pull request for conflicts with its base (while GitHub is still working that out, what was known
-stays), a pencil marks a draft, whose title is quieter. Dependabot's pull requests of a repository stand
-behind one line, such as "4 dependency updates", with the worst checks among them, the triangle if one
-has a conflict, and the time of the newest; a tap opens the line and shows them below it, each opening in
-the browser with a tap, and it closes again a minute after the last touch. A repository with only one
-keeps it as a line of its own. GitHub's own inbox shows fewer: only the pull requests that involve you,
-so Dependabot's are not there.
+An attention triangle in its place says that GitHub cannot merge a pull request for conflicts with its base
+(while GitHub is still working that out, what was known stays); "Conflict" and "Draft" stand in words in the
+second line, and a draft's title is quieter. What failed comes first, then what can be merged, what still
+runs, and the drafts. Dependabot's pull requests of all repositories stand behind one line, such as "9
+dependency updates", with how many projects they are for, the worst checks among them and the time of the
+newest; a tap opens the line and shows them below it, each opening in the browser with a tap, and it closes
+again a minute after the last touch. A single one keeps a line of its own.
 
-At the foot of the "Waiting for you" column, below the pull requests, the display says when the list was
-last brought up to date, or why that failed (token rejected, no access, not reachable) and how to fix it.
+While a permission request or a question is there, the pull requests stand behind one line at the foot of the
+column, so the card has the room; a tap opens them over the cards, which keep their place.
+
+GitHub's own inbox shows fewer: only the pull requests that involve you, so Dependabot's are not there.
+
+Below the pull requests the display says why the list could not be brought up to date (token rejected, no
+access, not reachable) and how to fix it, or that the last answer is older than 15 minutes. While all is well
+it says nothing.
 The hub's log (`hub.log`, when it started with Windows) names the question that failed, such as
 `GET /repos/<owner>/<repo>/pulls/38 answered 502.`, with GitHub's status, or why it got no answer (timed
 out, or the connection's error code), and whether GitHub's rate limit is used up or when to ask again.
@@ -342,7 +354,7 @@ the task, the firewall rule and the folder.
 
 ## Uptime Kuma
 
-Optional. The third column shows the monitors of your [Uptime Kuma](https://github.com/louislam/uptime-kuma)
+Optional. The status column shows the monitors of your [Uptime Kuma](https://github.com/louislam/uptime-kuma)
 (version 2): what fails stands out, what works is only a number.
 
 In Uptime Kuma create an API key (Settings › API Keys › Add API Key, a name such as "Stellwerk"). Then,
@@ -359,21 +371,21 @@ readable by your Windows user only, in `%LOCALAPPDATA%\stellwerk\uptime-kuma-key
 Every minute the hub then asks Uptime Kuma for `/metrics`, with the key as the password, and keeps of each
 monitor only its name and status:
 
-- **Down:** on top, the name in large letters with a red label, and how long the hub has seen it down.
+- **Down:** on top, with a red label and how long the hub has seen it down.
 - **Retrying:** a monitor Uptime Kuma tries again before it says down ("pending"), quieter below.
-- **Everything else** is a number: "35 up", "1 in maintenance". Paused monitors are not counted, since
-  Uptime Kuma leaves them out of its metrics, and neither are groups, which only sum up others.
+- **Everything else** is a number: "35 up" ("34 others up" next to a failing one), "1 in maintenance".
+  Paused monitors are not counted, since Uptime Kuma leaves them out of its metrics, and neither are groups,
+  which only sum up others.
 
-When more fail than fit, the list scrolls by finger, mouse wheel or keyboard; the numbers and the line at
-the foot stay in place.
+When more fail than fit, the column scrolls by finger, mouse wheel or keyboard; the clock stays in place.
 
 How long a monitor fails is what the hub saw itself: a monitor that was already failing when the hub
 first asked, or that changed while Uptime Kuma did not answer, shows no time until it changes again. The
 hub remembers these times in `uptime-kuma.json` (only the ids of failing monitors and since when), so they
 survive a restart of the hub if its last answer is no more than 15 minutes old. After a longer break they
-are not taken: a monitor may have come back and failed again unseen. At the
-foot of the column the display says when Uptime Kuma was last asked, or why that failed (not reachable,
-key rejected, unexpected answer) and how to fix it.
+are not taken: a monitor may have come back and failed again unseen. Below the
+numbers the display says why Uptime Kuma could not be asked (not reachable, key rejected, unexpected answer)
+and how to fix it, or that its last answer is older than 5 minutes; while all is well it says nothing.
 
 An API key of Uptime Kuma 2 opens `/metrics` and nothing else: it can neither log in nor change a
 monitor. On a plain `http://` address the key and the metrics go over your network unencrypted, so use it
@@ -384,7 +396,7 @@ the display. `stellwerk kuma remove` deletes it; the hub then opens no connectio
 
 Optional. With a calendar or the GitHub issues set up, the display has a second page left of the status
 column. Swipe sideways, press the arrow keys, or tap the page's tab to get there and back: a row of tabs
-in the status column, below the hub's state, has an icon for each page and marks the one that shows. On the left the event running now and the next one, then today and the next six days with their
+in the status column, below the clock, has an icon for each page and marks the one that shows. On the left the event running now and the next one, then today and the next six days with their
 events; on the right the open tasks: the GitHub issues assigned to you first (a tap opens one in the
 browser), then each task list, overdue ones first. A new request, or a new answer due in the app, takes
 the display back to the first page at once; swiped away while something waits, the first page's tab
@@ -482,9 +494,9 @@ version, run `stellwerk codex uninstall` with this one, or each event comes twic
 
 ## Plan usage
 
-Below the hardware the status column shows how much of your plans' limits is used: per provider a title
-with how old the values are, then one row per window (5 h, Week) with the percent used and when the
-window starts again. From 80 % a row needs attention, from 90 % it is red. Stellwerk opens no connection
+Below the hardware the status column shows how much of your plans' limits is used: one row per window
+(Claude 5 h, Claude week, Codex week) with the percent used and when the window starts again. Values an hour
+old or more say so. From 80 % a row needs attention, from 90 % it is red. Stellwerk opens no connection
 for this and reads no login; the values come from two local sources:
 
 - **Claude.** The desktop app gives its sessions a tool, `get_usage`, that reports the account's limits.
@@ -555,10 +567,10 @@ for questions to `…/hooks/claude-code/question`) with the header `Authorizatio
 | `UserPromptSubmit` | working | 3 s |
 | `PermissionRequest` | the card; the hub holds the request (a question goes straight back) | 90 s |
 | `PermissionRequest`, only `AskUserQuestion` | the card for Claude's questions | 620 s |
-| `Notification` | waiting for you (`idle_prompt`, `agent_needs_input`, `elicitation_dialog`, `permission_prompt`); other types are named once in `hub.log` | 3 s |
+| `Notification` | waiting for you (`agent_needs_input`, `elicitation_dialog`, `permission_prompt`), done (`idle_prompt`); other types are named once in `hub.log` | 3 s |
 | `Elicitation` | an MCP server asks something during its tool call: answered at once and empty, so the app shows its own dialog; named once per server in `hub.log` | 3 s |
 | `PostToolUse`, `PostToolUseFailure` | working; a card allowed in the app goes at once | 3 s |
-| `Stop` | done, and what still runs in the background | 3 s |
+| `Stop` | done, what still runs in the background, and the agent's last words | 3 s |
 | `Interrupt` | stopped, and by whom; no `Stop` follows (Claude Code 2.1.335 or later) | 3 s |
 | `PermissionDenied` | which tool auto mode turned down by itself, for the session's details | 3 s |
 | `SubagentStart`, `SubagentStop` | counting subagents (pairs by `agent_id`) | 3 s |
@@ -686,7 +698,10 @@ Restart the hub after a change.
   the session's context window.
 - Of how a session runs the hub keeps the model, the effort level and the permission mode; of what runs in
   the background only how many tasks, never their commands; of a call that auto mode turned down only the
-  tool's name. After a restart it still knows the model and the context window of a session, not the rest.
+  tool's name. Of the agent's last answer in a turn it keeps the last one or two sentences, at most 300
+  characters, without markup, and only in memory: they are in no file and no log, go with the session's next
+  prompt, and are shown as text. After a restart it still knows the model and the context window of a
+  session, not the rest.
 - For the names of Codex sessions the hub reads Codex' session index
   (`%USERPROFILE%\.codex\session_index.jsonl`) from its end, and only the name of a session it shows.
   For their projects it reads the Codex app's state file (`%USERPROFILE%\.codex\.codex-global-state.json`)
@@ -792,6 +807,8 @@ npm run package                # build/: stellwerk-VERSION.zip and SHA256SUMS, r
 node tools/check-browser.ts    # in a real Edge (after the build): the display's sign-in
 node tools/check-monitors.ts   # many failing monitors scroll to the last one
 node tools/check-columns.ts    # the agents and the waiting column, a card far down
+node tools/check-cards.ts      # permission cards: every tool, buttons in view, Allow waits for the end
+node tools/check-overview.ts   # at a glance: no colour while nothing needs you, newly done, last words
 node tools/check-questions.ts  # questions: all of them readable, picked by finger and keys, what is sent
 node tools/check-quiet.ts      # the display at rest: dims, what wakes it
 node tools/check-screens.ts    # the pages: swipe, tabs, arrow keys, back to the first for a new request
@@ -800,7 +817,8 @@ node dist/cli.js serve --debug-raw --simulate-hang
 
 `--simulate-hang` leaves status hooks unanswered, to see how Claude Code behaves with a hung hub. The hub
 reads the display's files when it starts: after `npm run build`, restart it. The screenshot above is the
-demo at `http://127.0.0.1:4781/?lang=en`, taken with Edge at 1920×720. More in
+demo at `http://127.0.0.1:4781/?lang=en`, taken with Edge at 1920×720; one of its sessions comes to its end
+every minute, to show what is newly done. More in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 What comes next is in [ROADMAP.md](ROADMAP.md).

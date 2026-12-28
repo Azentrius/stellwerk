@@ -16,6 +16,7 @@ import type {
   WaitingFor,
 } from '../shared/protocol.js';
 import { isOther, type HookEvent, type PermissionRequestEvent } from './hook-input.ts';
+import { lastWords } from './last-words.ts';
 import { APP_SESSION, sessionLink } from './links.ts';
 import { QUESTION_TOOL, sameAnswers } from './questions.ts';
 
@@ -61,15 +62,17 @@ export interface SavedSession {
 
 /** Notifications that mean the session waits for the user, and for what. */
 const WAITING_NOTIFICATIONS: Readonly<Record<string, WaitingFor>> = {
-  idle_prompt: 'idle',
   agent_needs_input: 'input',
   elicitation_dialog: 'input',
   permission_prompt: 'permission',
 };
 
+/** The notification that a session is idle: it is done, and waits for nobody. */
+const IDLE_NOTIFICATION = 'idle_prompt';
+
 /** Whether a notification type changes what the display shows; the others the hub only notes. */
 export function showsNotification(type: string): boolean {
-  return Object.hasOwn(WAITING_NOTIFICATIONS, type);
+  return type === IDLE_NOTIFICATION || Object.hasOwn(WAITING_NOTIFICATIONS, type);
 }
 
 /**
@@ -115,6 +118,12 @@ interface Session {
   /** The project as the agent's app names it (Codex); '' for none; null: the last part of cwd. */
   project: string | null;
   base: BaseStatus;
+  /** Since when base is what it is; a new prompt and the end of a turn count anew. */
+  since: number;
+  /** When its last turn came to its own end; null while it works, when it was stopped or waits for something. */
+  finishedAt: number | null;
+  /** The last words of its last turn (last-words.ts), until the next one. In memory only: never in snapshot(). */
+  lastWords: string | null;
   /** While base is 'waiting': what for, and since when. */
   waitingFor: WaitingFor | null;
   waitingSince: number | null;
@@ -194,8 +203,11 @@ interface AskedQuestion {
 }
 
 /** Any status but waiting; whatever the session waited for is over, and how its last turn ended. */
-function setStatus(session: Session, base: Exclude<BaseStatus, 'waiting'>): void {
+function setStatus(session: Session, base: Exclude<BaseStatus, 'waiting'>, now: number): void {
+  if (session.base !== base) session.since = now;
   session.base = base;
+  session.finishedAt = null;
+  session.lastWords = null;
   session.background = 0;
   session.stopped = null;
   session.waitingFor = null;
@@ -203,12 +215,12 @@ function setStatus(session: Session, base: Exclude<BaseStatus, 'waiting'>): void
   session.question = null;
 }
 
-/** The session waits for the user. Mere idleness never replaces a question, an input or a permission. */
+/** The session waits for the user. */
 function waitFor(session: Session, reason: WaitingFor, now: number, question: string | null = null): void {
-  if (reason === 'idle' && session.base === 'waiting' && session.waitingFor !== null && session.waitingFor !== 'idle') return;
   if (session.base !== 'waiting' || session.waitingFor !== reason) session.waitingSince = now;
   session.base = 'waiting';
   session.stopped = null;
+  session.finishedAt = null;
   session.waitingFor = reason;
   session.question = reason === 'question' ? question : null;
 }
@@ -300,7 +312,8 @@ export class Board {
     switch (event.hook_event_name) {
       case 'UserPromptSubmit':
         // A new prompt: whatever the main agent asked before was answered in the app.
-        setStatus(session, 'working');
+        setStatus(session, 'working', now);
+        session.since = now;
         session.wrapUp = null;
         session.openQuestion = null;
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
@@ -310,7 +323,12 @@ export class Board {
         const wrapUp = session.wrapUp;
         session.wrapUp = null;
         if (wrapUp) waitFor(session, wrapUp.reason, now, wrapUp.question);
-        else setStatus(session, 'done');
+        else {
+          setStatus(session, 'done', now);
+          session.since = now;
+          session.finishedAt = now;
+        }
+        session.lastWords = lastWords(event.last_assistant_message);
         session.background = (event.background_tasks ?? []).filter((task) => RUNNING.has(task.status ?? '')).length;
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
       }
@@ -320,7 +338,7 @@ export class Board {
         if (agentId !== null) return [];
         const by = event.source ?? '';
         session.wrapUp = null;
-        setStatus(session, 'done');
+        setStatus(session, 'done', now);
         session.stopped = STOPPERS.has(by) ? (by as StoppedBy) : 'unknown';
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
       }
@@ -335,7 +353,7 @@ export class Board {
         // The tool ran, so a matching open request was allowed in the app (and a question answered). Only
         // the main agent's tools say what the session does: a subagent working on leaves a question of the
         // main agent open.
-        if (agentId === null) setStatus(session, 'working');
+        if (agentId === null) setStatus(session, 'working', now);
         session.lastTool = { name: event.tool_name, at: now };
         if (event.hook_event_name === 'PostToolUse' && event.tool_name === WRAP_UP_TOOL && agentId === null) {
           session.wrapUp = wrapUpOf(event.tool_input);
@@ -355,6 +373,14 @@ export class Board {
         if (type === 'permission_prompt' && this.pendingOf(session.id).length > 0) return [];
         // It comes after a question and a plan as well, and says less than what is known.
         if (type === 'permission_prompt' && (session.asked.length > 0 || (session.base === 'waiting' && (session.waitingFor === 'question' || session.waitingFor === 'plan')))) return [];
+        if (type === IDLE_NOTIFICATION) {
+          // Nothing but the next prompt is missing: the turn is over, also when its end did not come through.
+          if (session.base === 'working' && this.pendingOf(session.id).length === 0) {
+            setStatus(session, 'done', now);
+            session.finishedAt = now;
+          }
+          return [];
+        }
         const reason = WAITING_NOTIFICATIONS[type];
         if (reason) waitFor(session, reason, now);
         return [];
@@ -371,7 +397,7 @@ export class Board {
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === agentId, 'decided-in-app', now);
 
       case 'SessionEnd':
-        setStatus(session, 'ended');
+        setStatus(session, 'ended', now);
         session.endedAt = now;
         session.subagents.clear();
         session.wrapUp = null;
@@ -396,7 +422,7 @@ export class Board {
     // The main agent asking for a permission means working; while the card is open the status shows
     // 'permission'. A subagent's request leaves the main agent's status (a question it asked) as it is.
     if (questions) this.note(session, event, 'held', now);
-    if (session.base !== 'ended' && (event.agent_id ?? null) === null) setStatus(session, 'working');
+    if (session.base !== 'ended' && (event.agent_id ?? null) === null) setStatus(session, 'working', now);
     const permission: Permission = {
       id,
       sessionId: session.id,
@@ -457,7 +483,7 @@ export class Board {
     const session = this.touch(event, now, provider);
     if (event.tool_name !== QUESTION_TOOL) return waitFor(session, ANSWERED_IN_APP[event.tool_name] ?? 'question', now, firstQuestion(event.tool_input));
     // Whatever the main agent waited for before is over; what a subagent asks leaves its status as it is.
-    if (session.base !== 'ended' && (event.agent_id ?? null) === null) setStatus(session, 'working');
+    if (session.base !== 'ended' && (event.agent_id ?? null) === null) setStatus(session, 'working', now);
     this.note(session, event, 'seen', now);
   }
 
@@ -503,10 +529,8 @@ export class Board {
     if (session.base === 'ended') return null;
     const asked = session.asked.find((q) => this.openInApp(session, q));
     const waiting = !session.openQuestion && asked ? { reason: 'question' as const, since: asked.since, question: asked.question } : waitingOf(session);
-    // Next to a card on the display, the mere next prompt is nothing to wait for; nor is the input a notification
-    // asks for next to one of the main agent, which may well mean that card.
+    // Next to a card of the main agent, the input a notification asks for may well mean that card.
     const cards = this.pendingOf(session.id);
-    if (waiting?.reason === 'idle' && cards.length > 0) return null;
     if (waiting?.reason === 'input' && cards.some((p) => p.agentId === null)) return null;
     return waiting;
   }
@@ -607,12 +631,12 @@ export class Board {
     session.lastActivity = now;
     if (session.base === 'ended' && event.hook_event_name !== 'SessionEnd') {
       // Resumed after its end.
-      setStatus(session, 'done');
+      setStatus(session, 'done', now);
       session.endedAt = null;
     }
     // Shown since a restart of the hub without knowing what it does: an event says it runs, and what it
     // says beyond that follows.
-    if (session.base === 'unknown') setStatus(session, 'working');
+    if (session.base === 'unknown') setStatus(session, 'working', now);
     return session;
   }
 
@@ -639,7 +663,7 @@ export class Board {
     return restored;
   }
 
-  /** What restore() needs of the sessions shown, for the next run: no question, no prompt, no request. */
+  /** What restore() needs of the sessions shown, for the next run: no question, no last words, no request. */
   snapshot(): SavedSession[] {
     return [...this.sessions.values()]
       .filter((s) => s.base !== 'ended')
@@ -685,11 +709,11 @@ export class Board {
         });
       }
     } else if (session && session.base !== 'ended' && !permission.questions) {
-      if (outcome === 'allowed' || outcome === 'denied') setStatus(session, 'working');
+      if (outcome === 'allowed' || outcome === 'denied') setStatus(session, 'working', now);
       // The app's own card stays open and waits for the user.
       else if (outcome === 'handed-to-app' || outcome === 'timed-out') waitFor(session, 'permission', now);
       // Answered in the app, by allowing, rejecting or cancelling. If the tool runs, PostToolUse says so.
-      else setStatus(session, 'done');
+      else setStatus(session, 'done', now);
     }
     return true;
   }
@@ -732,6 +756,9 @@ export class Board {
           cwd: s.cwd,
           title: s.title,
           status,
+          since: this.sinceOf(s, status, waiting?.since ?? null),
+          finishedAt: s.finishedAt,
+          lastWords: s.lastWords,
           waitingFor: waiting?.reason ?? null,
           waitingSince: waiting?.since ?? null,
           question: waiting?.question ?? null,
@@ -784,6 +811,15 @@ export class Board {
     const pending = this.pendingOf(session.id);
     if (pending.length > 0) return pending.every((p) => p.questions) ? 'waiting' : 'permission';
     return this.waitingInApp(session) ? 'waiting' : session.base;
+  }
+
+  /** Since when a session has the status it shows: a request's or a question's own time, else the board's. */
+  private sinceOf(session: Session, status: SessionStatus, waitingSince: number | null): number | null {
+    if (status === 'unknown') return null;
+    if (status !== 'permission' && status !== 'waiting') return session.since;
+    const cards = this.pendingOf(session.id).filter((p) => status === 'waiting' || !p.questions);
+    const times = [...cards.map((p) => p.receivedAt), ...(status === 'waiting' && waitingSince !== null ? [waitingSince] : [])];
+    return times.length > 0 ? Math.min(...times) : session.since;
   }
 
   /**
@@ -900,6 +936,9 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     title: null,
     project: null,
     base: 'done',
+    since: now,
+    finishedAt: null,
+    lastWords: null,
     waitingFor: null,
     waitingSince: null,
     question: null,
@@ -947,18 +986,18 @@ function fitWindow(session: Session): void {
 
 /**
  * What a session waits for besides questions (Board.waitingInApp), most telling first: a question the main agent
- * asked without waiting, the main agent's own question, input or permission, a subagent's request open at the app's card, and last the
- * mere next prompt. Null when it waits for nothing.
+ * asked without waiting, the main agent's own question, input or permission, a subagent's request open at the app's card. Null
+ * when it waits for nothing.
  */
 function waitingOf(session: Session): { reason: WaitingFor; since: number | null; question: string | null } | null {
   if (session.openQuestion) return { reason: 'question', since: session.openQuestion.since, question: session.openQuestion.question };
   const main = session.base === 'waiting' ? session.waitingFor : null;
-  if (main !== null && main !== 'idle') return { reason: main, since: session.waitingSince, question: session.question };
+  if (main !== null) return { reason: main, since: session.waitingSince, question: session.question };
   if (session.subagentAppRequests.size > 0) {
     const since = Math.min(...[...session.subagentAppRequests.values()].map((request) => request.since));
     return { reason: 'permission', since, question: null };
   }
-  return main === 'idle' ? { reason: 'idle', since: session.waitingSince, question: null } : null;
+  return null;
 }
 
 /** Last part of a path, Windows or POSIX. */

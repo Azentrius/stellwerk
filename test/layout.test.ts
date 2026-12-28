@@ -1,5 +1,4 @@
-// Where the display's status lines stand: each source's line at the foot of the column that shows what it
-// reports, the status column keeps the hub's own state.
+// Where things stand on the display's first page.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -18,27 +17,30 @@ function columnOf(id: string): string {
   return columns.at(-1)![1]!;
 }
 
-test("GitHub's line stands below the pull requests, Uptime Kuma's below the monitors, the hub's in the status column", () => {
+test("GitHub's line stands below the pull requests; the monitors, the hub's hints and the gauges in the status column", () => {
   assert.equal(columnOf('pulls'), 'col--waiting');
   assert.equal(columnOf('github-state'), 'col--waiting');
-  assert.ok(page.indexOf('id="github-state"') > page.indexOf('id="waiting-empty"'), 'at the foot of the column');
-  assert.equal(columnOf('monitors-state'), 'col--monitors');
-  assert.equal(columnOf('hub-state'), 'col--status');
-  assert.equal(columnOf('hardware-state'), 'col--status');
-  assert.equal(columnOf('rejected-state'), 'col--status');
-  assert.equal(columnOf('raw-log-state'), 'col--status');
+  for (const id of ['monitors', 'monitors-state', 'hub-state', 'hardware-state', 'rejected-state', 'raw-log-state', 'plans']) assert.equal(columnOf(id), 'col--status', id);
 });
 
-test('the last decisions stand at the foot of the waiting column, below the requests and above GitHub\'s line', () => {
-  assert.equal(columnOf('decisions'), 'col--waiting');
-  const order = ['waiting-list', 'waiting-empty', 'decisions', 'decisions-list', 'decisions-toggle', 'github-state'].map((id) => page.indexOf(`id="${id}"`));
-  assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!)), 'in this order');
-  assert.ok(!page.slice(page.indexOf('id="status-details"'), page.indexOf('class="az-signature"')).includes('decisions'), 'no longer in the status column');
+test('the middle column: the requests, the pull requests, the last decisions, the lines a tap opens, what GitHub has to say', () => {
+  const ids = ['waiting-list', 'waiting-empty', 'queue', 'answers', 'pulls-section', 'decisions-list', 'pulls-toggle', 'decisions-toggle', 'github-state'];
+  for (const id of ids) assert.equal(columnOf(id), 'col--waiting', id);
+  inThisOrder(ids);
 });
 
-test("in the status column the hub's hints and the gauges share one area below the clock and the hub's state", () => {
-  const order = ['clock', 'hub-state', 'last-event', 'status-details', 'rejected-state', 'raw-log-state', 'gauge-sections'].map((id) => page.indexOf(`id="${id}"`));
-  assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!)), 'in this order');
+test('the status column: the clock, the tabs, then one area with hints, monitors, hardware and plans', () => {
+  inThisOrder(['clock', 'page-tabs', 'hub-state', 'status-details', 'rejected-state', 'raw-log-state', 'monitors', 'gauge-sections', 'hardware', 'plans']);
   const area = page.slice(page.lastIndexOf('<div', page.indexOf('id="status-details"')), page.indexOf('class="az-signature"'));
   assert.equal((area.match(/<div/g) ?? []).length - (area.match(/<\/div>/g) ?? []).length, 0, 'the area closes before the signature');
 });
+
+test('the page has one main heading: the name in the signature', () => {
+  assert.equal(page.split('<h1').length - 1, 1);
+  assert.ok(page.includes('<h1 class="az-signature__meta"><span>Stellwerk {{version}}</span></h1>'));
+});
+
+function inThisOrder(ids: string[]): void {
+  const at = ids.map((id) => page.indexOf(`id="${id}"`));
+  assert.ok(at.every((place, i) => place >= 0 && (i === 0 || place > at[i - 1]!)), ids.join(', '));
+}

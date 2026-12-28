@@ -49,10 +49,14 @@ export async function until<T>(what: string, probe: () => Promise<T | null | und
   }
 }
 
+/** STELLWERK_CHECK_LANG (en, de) runs a check in that language; without it Edge takes the system's. */
+const LANG = process.env.STELLWERK_CHECK_LANG;
+
 /** Starts Edge with its profile in `profile` (a new, empty folder) and connects to its tab. */
 export async function openEdge(profile: string): Promise<Edge> {
   if (!EDGE) throw new Error('Edge is not installed.');
-  const edge = spawn(EDGE, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', 'about:blank'], {
+  const language = LANG ? [`--lang=${LANG}`, `--accept-lang=${LANG}`] : [];
+  const edge = spawn(EDGE, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', ...language, 'about:blank'], {
     stdio: 'ignore',
   });
   try {

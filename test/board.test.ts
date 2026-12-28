@@ -80,7 +80,7 @@ describe('sessions', () => {
     board.apply(event('Stop'), 2);
     assert.equal(statusOf(board), 'done');
     board.apply(event('Notification', { notification_type: 'idle_prompt' }), 3);
-    assert.equal(statusOf(board), 'waiting');
+    assert.equal(statusOf(board), 'done', 'merely idle is done, it waits for nobody');
     board.apply(event('PostToolUse', { tool_name: 'Read' }), 4);
     assert.equal(statusOf(board), 'working');
     board.apply(event('Notification', { notification_type: 'auth_success' }), 5);
@@ -93,7 +93,7 @@ describe('sessions', () => {
     board.apply({ ...event('UserPromptSubmit'), session_id: 'working' }, 2);
     board.apply({ ...event('Stop'), session_id: 'done-late' }, 3);
     board.addPermission('p1', { ...request(), session_id: 'asking' }, 4, HOLD);
-    board.apply({ ...event('Notification', { notification_type: 'idle_prompt' }), session_id: 'waiting' }, 5);
+    board.apply({ ...event('Notification', { notification_type: 'elicitation_dialog' }), session_id: 'waiting' }, 5);
     board.apply({ ...event('SessionEnd'), session_id: 'ended' }, 6);
     assert.deepEqual(
       board.view().sessions.map((s) => s.id),
@@ -261,13 +261,68 @@ describe('requests decided in the app', () => {
   });
 });
 
+describe('since when, and the last words', () => {
+  const view = (board: Board) => {
+    const { status, since, finishedAt, lastWords } = board.view().sessions[0]!;
+    return { status, since, finishedAt, lastWords };
+  };
+  const said = (words: string) => event('Stop', { last_assistant_message: words });
+
+  test('a turn that came to its end says when, and its last words, until the next prompt', () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.apply(event('PostToolUse', { tool_name: 'Read' }), 5);
+    assert.deepEqual(view(board), { status: 'working', since: 1, finishedAt: null, lastWords: null }, 'its tools do not count anew');
+    board.apply(said('Looked around.\n\n**All** tests pass.'), 9);
+    assert.deepEqual(view(board), { status: 'done', since: 9, finishedAt: 9, lastWords: 'All tests pass.' });
+    board.apply(event('Notification', { notification_type: 'idle_prompt' }), 70);
+    assert.deepEqual(view(board), { status: 'done', since: 9, finishedAt: 9, lastWords: 'All tests pass.' }, 'idle a minute later changes nothing');
+    board.apply(event('UserPromptSubmit'), 80);
+    assert.deepEqual(view(board), { status: 'working', since: 80, finishedAt: null, lastWords: null });
+  });
+
+  test('a turn that was stopped, or ends with a question, is not finished', () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.apply(event('Interrupt', { source: 'user' }), 2);
+    assert.deepEqual(view(board), { status: 'done', since: 2, finishedAt: null, lastWords: null });
+    board.apply(event('UserPromptSubmit'), 3);
+    board.apply(event('PostToolUse', { tool_name: WRAP_UP_TOOL, tool_input: { ask: 'Go on?' } }), 4);
+    board.apply(said('Half of it is done.'), 5);
+    assert.deepEqual(view(board), { status: 'waiting', since: 5, finishedAt: null, lastWords: 'Half of it is done.' });
+  });
+
+  test('idle without the end of its turn having come through: done all the same', () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.apply(event('Notification', { notification_type: 'idle_prompt' }), 90);
+    assert.deepEqual(view(board), { status: 'done', since: 90, finishedAt: 90, lastWords: null });
+  });
+
+  test('a request counts from when it came, the oldest open one first', () => {
+    const board = new Board();
+    board.apply(event('UserPromptSubmit'), 1);
+    board.addPermission('p1', request(), 10, HOLD);
+    board.addPermission('p2', request({ command: 'ls' }), 20, HOLD);
+    assert.deepEqual([view(board).status, view(board).since], ['permission', 10]);
+    board.settle('p1', 'allowed', 30);
+    assert.equal(view(board).since, 20);
+  });
+
+  test('the last words are in no snapshot for the next run', () => {
+    const board = new Board();
+    board.apply(said('The secret is out.'), 1);
+    assert.doesNotMatch(JSON.stringify(board.snapshot()), /secret|lastWords|finishedAt/);
+  });
+});
+
 describe('what a waiting session waits for', () => {
   const waiting = (board: Board) => {
     const s = board.view().sessions[0];
     return { status: s?.status, waitingFor: s?.waitingFor, waitingSince: s?.waitingSince };
   };
 
-  test('a question, input, a permission open in the app, or only the next prompt', () => {
+  test('a question, input or a permission open in the app; only the next prompt missing is done', () => {
     const board = new Board();
     board.apply(event('UserPromptSubmit'), 1);
     board.askUser(request({ questions: [] }, { tool_name: 'AskUserQuestion' }), 2);
@@ -283,7 +338,7 @@ describe('what a waiting session waits for', () => {
 
     board.apply(event('Stop'), 6);
     board.apply(event('Notification', { notification_type: 'idle_prompt' }), 7);
-    assert.deepEqual(waiting(board), { status: 'waiting', waitingFor: 'idle', waitingSince: 7 });
+    assert.deepEqual(waiting(board), { status: 'done', waitingFor: null, waitingSince: null });
   });
 
   test('a permission handed to the app, or left there when the hold time ended, waits in the app', () => {

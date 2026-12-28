@@ -27,6 +27,8 @@ npm run build                  # dist/: the hub and the display
 node tools/check-browser.ts    # in a real Edge (after the build): the display's sign-in
 node tools/check-monitors.ts   # many failing monitors scroll to the last one
 node tools/check-columns.ts    # the agents and the waiting column, a card far down
+node tools/check-cards.ts      # permission cards: every tool, buttons in view, Allow waits for the end
+node tools/check-overview.ts   # at a glance: no colour while nothing needs you, newly done, last words
 node tools/check-questions.ts  # questions: all of them readable, picked by finger and keys, what is sent
 node tools/check-quiet.ts      # the display at rest: dims, what wakes it
 node tools/check-screens.ts    # the pages: swipe, tabs, arrow keys, back to the first for a new request
@@ -36,9 +38,11 @@ npm run demo                   # the display with made-up sessions: http://127.0
 The tests and checks start isolated hubs with made-up tokens in temporary folders; nothing goes online,
 and your own token, settings and audit log stay untouched. `stellwerk update` runs for real against a
 made-up Windows that records every program instead of running it; only `test/windows.test.ts` reads the
-real Task Scheduler, and changes nothing. The `test` workflow runs all of this on Windows on every push
-and pull request, together with `npm audit`, the changelog section for the version and the package
-installed as a user would; its job `test` has to be green before a merge.
+real Task Scheduler, and changes nothing. The checks in Edge take the system's language. When texts or
+places changed, run them in the other one too (`$env:STELLWERK_CHECK_LANG = 'en'` or `'de'`): the texts
+differ in width. The `test` workflow runs all of this on Windows, in English, on every push and pull
+request, together with `npm audit`, the changelog section for the version and the package installed as a
+user would; its job `test` has to be green before a merge.
 
 ## How Stellwerk is built
 
@@ -52,6 +56,20 @@ data as text. Details in [SECURITY.md](SECURITY.md).
 
 The shared design file `ui/azentrius.css` and the DM Sans and DM Serif Display fonts are the same as in
 the other Azentrius add-ons (only the path to Red Hat Mono differs). Do not edit them here.
+
+## What the display shows
+
+The display is looked at from a few feet away, for a second. Four rules keep it readable; a change that adds
+something says how it keeps them:
+
+1. **Colour means: you are meant, or something is broken.** What runs normally is grey, whatever its mode.
+2. **A number counts only what its heading says.** "Waiting for you" counts what waits, no pull requests.
+3. **The normal case is silent.** "Connected" or "updated" is not written; that it is no longer so, is.
+4. **What is added replaces something,** or stands in the details behind a tap.
+
+On a permission card, all of the input stands in one box, open and complete, the buttons are always in view,
+and **Allow** works only once the end of the box was in view. Folding a part of the input away, or a card
+higher than the column, would break that.
 
 ## Requirements for a change
 

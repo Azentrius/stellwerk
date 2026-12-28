@@ -1,29 +1,31 @@
 // Stellwerk's display: connects to the hub, shows the sessions, what waits for the user (permission
-// requests, answers due in the app, open pull requests), Uptime Kuma's monitors, the hub's state, the
-// hardware values and the usage of the plans' limits, and sends decisions. A second page, a swipe away, shows
+// requests, answers due in the app), the open pull requests, Uptime Kuma's monitors, the hardware values, the
+// usage of the plans' limits, and sends decisions. A second page, a swipe away, shows
 // the calendars and the tasks; something new that waits takes the display back to the first. Everything goes
 // over the one WebSocket to the hub that served the page. When that hub serves a newer display after an
 // update, the page loads itself again.
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { AnswerMessage, Decision, OpenMessage, ServerMessage, StateMessage } from '../../src/shared/protocol.js';
+import type { AnswerMessage, Decision, OpenMessage, ServerMessage, SessionView, StateMessage } from '../../src/shared/protocol.js';
 import { AgentItems, renderAgents } from './agents.ts';
 import { issueKey, renderCalendar } from './calendar.ts';
 import { renderDecisions } from './decisions.ts';
 import { renderAnswers } from './answers.ts';
-import { newReminders, waitingForAnswer } from './due.ts';
+import { newReminders, waitingForAnswer, waitingLongest } from './due.ts';
 import { alert, byId, el, fadeWhileMore, icon, label } from './dom.ts';
 import { TimedFold } from './fold.ts';
 import { renderHardware, renderPlans } from './hardware.ts';
 import { pickTexts } from './i18n.ts';
 import { renderMonitors } from './monitors.ts';
-import { pullKey, renderPulls, updatesRepo } from './pulls.ts';
+import { countsOf, inOrder } from './order.ts';
+import { UPDATES_KEY, pullKey, renderPulls, renderPullsToggle } from './pulls.ts';
 import { Pages } from './pages.ts';
 import { Home, pagesOf, waitingKeys } from './paging.ts';
 import { QueueView } from './queue.ts';
 import { Rest, chimeLoudness, inNight, restAfter, watched } from './quiet.ts';
 import { splitResting } from './resting.ts';
+import { Seen } from './seen.ts';
 import { TapList } from './taps.ts';
 import { shouldReload } from './reload.ts';
 import {
@@ -38,7 +40,7 @@ import {
   type Problem,
   type State,
 } from './states.ts';
-import { ago, clock } from './time.ts';
+import { clock, elapsed } from './time.ts';
 
 const WS_PROTOCOL = 'stellwerk.v1';
 const WS_SESSION_PREFIX = 'stellwerk.session.';
@@ -51,6 +53,8 @@ const RELOAD_KEY = 'stellwerk-reloaded-for';
 const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? '';
 /** sessionStorage: the page token, kept for the hub's origin only (other ports are other origins). */
 const SESSION_KEY = 'stellwerk-session';
+/** sessionStorage: the finished turns somebody looked at (seen.ts). */
+const SEEN_KEY = 'stellwerk-seen';
 const sessionToken = keepSessionToken(meta('stellwerk-session'));
 const pageBuild = meta('stellwerk-build');
 const scale = Number(meta('stellwerk-scale')) || 1;
@@ -74,20 +78,41 @@ const restingLine = new TimedFold();
 /** The open requests that have reminded already, each once. */
 const reminded = new Set<string>();
 const restingItem = el('li', 'resting');
-const restingButton = el('button', 'resting__toggle');
+const restingButton = el('button', 'fold-line');
 /** The sessions' elements, and whose details a tap opened. */
 const agentItems = new AgentItems();
 const toggleDetails = (id: string) => {
   if (!agentItems.open.delete(id)) agentItems.open.add(id);
+  seen.look(sessionOf(id));
   tick();
 };
+/** Which sessions are newly done: kept in this tab's storage, so a reload does not lose it. */
+const seen = new Seen({
+  read: () => {
+    try {
+      return sessionStorage.getItem(SEEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+  write: (value) => {
+    try {
+      sessionStorage.setItem(SEEN_KEY, value);
+    } catch {}
+  },
+});
+const sessionOf = (id: string) => state?.sessions.find((s) => s.id === id);
 /**
  * The last decisions at the foot of the waiting column, folded until a tap opens them; open, they close by
  * themselves a while after the last touch, and at once when a new request comes, so it is not hidden.
  */
-const decisionsParts = { section: byId('decisions'), button: byId<HTMLButtonElement>('decisions-toggle'), list: byId<HTMLUListElement>('decisions-list') };
+const decisionsParts = { button: byId<HTMLButtonElement>('decisions-toggle'), list: byId<HTMLUListElement>('decisions-list') };
 const decisionsLine = new TimedFold();
-let decisionsWereOpen = false;
+/** The pull requests stand behind such a line too while a card waits; only one of the two lists is open. */
+const pullsButton = byId<HTMLButtonElement>('pulls-toggle');
+const pullsLine = new TimedFold();
+/** Whether one of them lay over the cards at the last tick. */
+let coveredCards = false;
 restingButton.type = 'button';
 restingItem.append(restingButton);
 const answers = byId<HTMLUListElement>('answers');
@@ -101,17 +126,13 @@ const monitorTaps = {
   pending: new TapList((id) => openTarget({ monitor: id })),
 };
 /**
- * The lines of Dependabot's updates, by repository (updates.ts): open after a tap, closed again a while
- * after the last touch.
+ * The line of Dependabot's updates (updates.ts): open after a tap, closed again a while after the last touch.
  */
-const updatesLines = new Map<string, TimedFold>();
-/** A tap on a pull request opens it in the default browser; one on an updates line opens or closes it. */
+const updatesLine = new TimedFold();
+/** A tap on a pull request opens it in the default browser; one on the updates line opens or closes it. */
 const pullTaps = new TapList((key) => {
-  const repo = updatesRepo(key);
-  if (repo !== null) {
-    const line = updatesLines.get(repo) ?? new TimedFold();
-    updatesLines.set(repo, line);
-    line.toggle(Date.now() + clockOffset);
+  if (key === UPDATES_KEY) {
+    updatesLine.toggle(Date.now() + clockOffset);
     tick();
     return;
   }
@@ -119,6 +140,7 @@ const pullTaps = new TapList((key) => {
   if (pr) openTarget({ repo: pr.repo, number: pr.number });
 });
 const pullsSection = byId('pulls-section');
+const pullsCount = byId('pulls-count');
 /** The pages a swipe goes between; something new that waits takes the display back to the first. */
 const pages = new Pages(byId('pages'), byId('page-tabs'), { agents: byId('page-agents'), calendar: byId('page-calendar') });
 const home = new Home();
@@ -148,7 +170,6 @@ const plansNode = byId('plans');
 const statusDetails = byId('status-details');
 const monitorsNode = byId('monitors');
 const monitorsCount = byId('monitors-count');
-const monitorsFailing = byId('monitors-failing');
 const monitorNodes = { down: byId('monitors-down'), pending: byId('monitors-pending'), ok: byId('monitors-ok') };
 const monitorsState = byId('monitors-state');
 const waitingCount = byId('waiting-count');
@@ -156,7 +177,6 @@ const waitingList = byId('waiting-list');
 const waitingEmpty = byId('waiting-empty');
 const clockNode = byId('clock');
 const hubNode = byId('hub-state');
-const lastEvent = byId('last-event');
 const rejectedState = byId('rejected-state');
 const rawLogState = byId('raw-log-state');
 const newReleaseState = byId('new-release-state');
@@ -225,6 +245,7 @@ function onMessage(message: ServerMessage): void {
     if (reloadForNewBuild(message.hub.build)) return;
     clockOffset = message.now - Date.now();
     state = message;
+    seen.update(message.sessions);
     const added = render();
     if (added.length > 0) chimeAt(Date.now() + clockOffset);
   } else if (message.type === 'decision-result' && !message.ok) {
@@ -254,6 +275,7 @@ function reloadForNewBuild(hubBuild: string): boolean {
 
 /** Asks the hub to open a session in its app or a pull request in the browser; it builds the link itself. */
 function openTarget(target: OpenMessage['target']): void {
+  if ('session' in target) seen.look(sessionOf(target.session));
   socket?.send(JSON.stringify({ type: 'open', target } satisfies OpenMessage));
 }
 
@@ -268,10 +290,16 @@ function answer(id: string, choices: number[][]): void {
 /** Draws everything from the last state; returns the ids of new open requests. */
 function render(): string[] {
   const added = queue.update(state?.permissions ?? [], connected);
-  if (added.length > 0) decisionsLine.close();
+  if (added.length > 0) {
+    decisionsLine.close();
+    pullsLine.close();
+  }
   tick();
   return added;
 }
+
+/** While the hub is away, what it last said about a problem elsewhere is old news; its own alert shows instead. */
+const current = <T>(line: T): T | null => (connected || typeof line === 'string' ? line : null);
 
 /** Everything that changes with time alone. */
 function tick(): void {
@@ -279,31 +307,48 @@ function tick(): void {
   queue.tick(now, state?.hub.remindAfterMs ?? 0);
   // A request that waits long reminds once more with the tones, when sound is on.
   if (newReminders(state?.permissions ?? [], state?.hub.remindAfterMs ?? 0, now, reminded).length > 0) chimeAt(now);
-  const sessions = state?.sessions ?? [];
-  renderAgents(agents, splitResting(sessions, now), { item: restingItem, button: restingButton, open: restingLine.isOpen(now) }, { items: agentItems, toggle: toggleDetails, open: (id) => openTarget({ session: id }) }, now, texts);
+  const isNew = (session: SessionView) => seen.isNew(session);
+  const sessions = inOrder(state?.sessions ?? [], isNew);
+  renderAgents(agents, splitResting(sessions, now), { item: restingItem, button: restingButton, open: restingLine.isOpen(now) }, { items: agentItems, toggle: toggleDetails, open: (id) => openTarget({ session: id }), isNew }, now, texts);
   // With the line's button in it, the browser no longer makes the list a tab stop by itself.
   markScrolling(agents);
   agentsEmpty.hidden = sessions.length > 0;
-  agentsCount.textContent = sessions.length > 0 ? `(${sessions.length})` : '';
+  agentsCount.textContent = texts.agentsSummary(countsOf(sessions, isNew));
 
   const due = waitingForAnswer(sessions);
-  renderAnswers(answers, answerTaps, due, now, texts);
-  answersSection.hidden = due.length === 0;
-  const open = state?.pullRequests ?? [];
-  renderPulls(pulls, pullTaps, open, (repo) => updatesLines.get(repo)?.isOpen(now) ?? false, now, texts);
-  pullsSection.hidden = open.length === 0;
-  const waiting = queue.openCount() + due.length + open.length;
-  waitingCount.textContent = waiting > 0 ? `(${waiting})` : '';
-  const nothing = (state?.permissions.length ?? 0) === 0 && due.length === 0 && open.length === 0;
-  waitingEmpty.hidden = !nothing;
-  waitingList.hidden = nothing;
+  const permissions = state?.permissions ?? [];
+  const waiting = queue.openCount() + due.length;
+  const longest = waitingLongest(permissions, due);
+  const waited = longest === null ? texts.now : elapsed(now - longest, texts);
+  waitingCount.textContent = waiting > 0 ? texts.waitingSummary(waiting, waited === texts.now ? null : waited) : '';
+  // Everything around the cards that can change their height or place, so none takes a tap meant for what was there.
+  const pullRequests = state?.pullRequests ?? [];
+  const cards = permissions.length > 0;
+  if (!cards || pullRequests.length === 0) pullsLine.close();
+  const pullsOpen = pullsLine.isOpen(now);
+  const decisionsOpen = decisionsLine.isOpen(now);
+  queue.changing(() => {
+    renderAnswers(answers, answerTaps, due, now, texts);
+    answersSection.hidden = due.length === 0;
+    waitingEmpty.hidden = cards || due.length > 0;
+    // While a card waits it has the column: the pull requests make way behind their line.
+    pullsButton.hidden = !cards || pullRequests.length === 0;
+    renderPullsToggle(pullsButton, pullRequests, pullsOpen, texts);
+    pullsSection.classList.toggle('pulls--over', cards);
+    pullsSection.hidden = pullRequests.length === 0 || (cards && !pullsOpen);
+    renderPulls(pulls, pullTaps, pullRequests, updatesLine.isOpen(now), now, texts);
+    pullsCount.textContent = cards ? '' : String(pullRequests.length);
+    renderDecisions(decisionsParts, state?.decisions ?? [], decisionsOpen, now, texts);
+    // While the hub is away, its last problems with GitHub are old news: only its own alert shows.
+    showOrHide(githubState, current(githubLine(state?.github ?? null, now, texts)));
+  });
   queue.look();
   fadeWhileMore(waitingList, 'waiting--more');
-  // Folded, by a new request or after a while, the decisions uncover the cards they lay over.
-  const decisionsOpen = decisionsLine.isOpen(now);
-  if (decisionsWereOpen && !decisionsOpen) queue.moved();
-  decisionsWereOpen = decisionsOpen;
-  renderDecisions(decisionsParts, state?.decisions ?? [], decisionsOpen, now, texts);
+  markScrolling(pulls, 'pulls__list--more');
+  // Folded, by a new request or after a while, an open list uncovers the cards it lay over.
+  const covers = pullsOpen || decisionsOpen;
+  if (coveredCards && !covers) queue.moved();
+  coveredCards = covers;
 
   // The pages: the first one's tab carries how much waits there; something new that waits goes back to it.
   pages.show(pagesOf(state), texts.pages, queue.openCount() + due.length);
@@ -315,41 +360,28 @@ function tick(): void {
   markScrolling(calendarParts.agenda, 'agenda--more');
   markScrolling(tasksNode, 'tasks--more');
   clockNode.textContent = clock(now);
-  show(hubNode, hubState(connected, texts, sessionToken !== ''));
-  const last = state?.hub.lastEventAt ?? null;
-  lastEvent.textContent = last === null ? texts.noEvent : texts.lastEvent(ago(now - last, texts));
+  showOrHide(hubNode, hubState(connected, texts, sessionToken !== ''));
   // What the hub turned away and whether its raw log is on: hints to look at its log, while it is here.
   const hub = connected ? (state?.hub ?? null) : null;
   showOrHide(rejectedState, rejectedLine(hub, now, texts));
   showOrHide(rawLogState, rawLogLine(hub, texts));
   showOrHide(newReleaseState, newReleaseLine(hub, texts));
   showOrHide(hardwareDueState, hardwareDueLine(hub, texts));
-  // While the hub is away, its last problems with GitHub and the hardware are old news: only its own
-  // alert shows.
-  const current = <T>(line: T): T | null => (connected || typeof line === 'string' ? line : null);
-  const line = current(githubLine(state?.github ?? null, now, texts));
-  githubState.hidden = line === null;
-  if (line) show(githubState, line);
   const hardware = state?.hardware ?? null;
   hardwareSection.hidden = hardware === null;
   renderHardware(gauges, hardware, texts);
-  const hardwareNote = current(hardwareLine(hardware, texts));
-  hardwareState.hidden = hardwareNote === null;
-  if (hardwareNote) show(hardwareState, hardwareNote);
+  showOrHide(hardwareState, current(hardwareLine(hardware, texts)));
   const plans = state?.plans ?? [];
   plansNode.hidden = plans.length === 0;
   renderPlans(plansNode, plans, now, texts);
-  markScrolling(statusDetails, 'status-details--more');
 
-  // Uptime Kuma's column; while the hub is away its monitors are old news too.
+  // Uptime Kuma's monitors; while the hub is away they are old news too.
   const kuma = connected ? (state?.uptimeKuma ?? null) : null;
   monitorsNode.hidden = kuma === null;
   const failing = renderMonitors(monitorNodes, monitorTaps, kuma, now, texts);
-  monitorsCount.textContent = failing > 0 ? `(${failing})` : '';
-  monitorsFailing.hidden = failing === 0;
-  markScrolling(monitorsFailing, 'monitors__failing--more');
-  const kumaNote = uptimeKumaLine(kuma, now, texts);
-  if (kumaNote) show(monitorsState, kumaNote);
+  monitorsCount.textContent = failing > 1 ? texts.monitorsFailing(failing) : '';
+  showOrHide(monitorsState, uptimeKumaLine(kuma, now, texts));
+  markScrolling(statusDetails, 'status-details--more');
 
   // At rest after a while with nothing new and no open request: dimmed; at night sooner and darker (quiet.ts).
   const atNight = nightAt(now);
@@ -361,9 +393,8 @@ function tick(): void {
 }
 
 /**
- * A list that holds more than fits only now and then (the failing monitors; the status column's hints and
- * gauges): it
- * scrolls, its bottom fades out while more is below, and the keyboard can reach it only while there is
+ * A list that holds more than fits only now and then (the pull requests; the status column's hints, monitors and
+ * gauges): it scrolls, its bottom fades out while more is below, and the keyboard can reach it only while there is
  * something to scroll.
  */
 function markScrolling(node: HTMLElement, className?: string): void {
@@ -438,11 +469,18 @@ window.setInterval(tick, 1000);
 void document.fonts.ready.then(() => tick());
 window.addEventListener('resize', () => tick());
 waitingList.addEventListener('scroll', () => fadeWhileMore(waitingList, 'waiting--more'), { passive: true });
-monitorsFailing.addEventListener('scroll', () => markScrolling(monitorsFailing, 'monitors__failing--more'), { passive: true });
+pulls.addEventListener('scroll', () => markScrolling(pulls, 'pulls__list--more'), { passive: true });
 decisionsParts.button.addEventListener('click', () => {
   decisionsLine.toggle(Date.now() + clockOffset);
+  pullsLine.close();
   // Folded by the person's own tap, the cards below are no surprise.
-  decisionsWereOpen = false;
+  coveredCards = false;
+  tick();
+});
+pullsButton.addEventListener('click', () => {
+  pullsLine.toggle(Date.now() + clockOffset);
+  decisionsLine.close();
+  coveredCards = false;
   tick();
 });
 // Touching the open decisions keeps them open.
@@ -452,15 +490,17 @@ restingButton.addEventListener('click', () => {
   restingLine.toggle(Date.now() + clockOffset);
   tick();
 });
-// Touching the agents column keeps an open line open; the pull requests the same for their updates lines.
+// Touching the agents column keeps an open line open; the pull requests the same for their lines.
 agents.addEventListener('pointerdown', () => restingLine.touched(Date.now() + clockOffset), { passive: true });
-pulls.addEventListener(
-  'pointerdown',
-  () => {
-    for (const line of updatesLines.values()) line.touched(Date.now() + clockOffset);
-  },
-  { passive: true },
-);
+for (const type of ['pointerdown', 'scroll']) {
+  pulls.addEventListener(
+    type,
+    () => {
+      for (const line of [updatesLine, pullsLine]) line.touched(Date.now() + clockOffset);
+    },
+    { passive: true },
+  );
+}
 statusDetails.addEventListener('scroll', () => markScrolling(statusDetails, 'status-details--more'), { passive: true });
 calendarParts.agenda.addEventListener('scroll', () => markScrolling(calendarParts.agenda, 'agenda--more'), { passive: true });
 tasksNode.addEventListener('scroll', () => markScrolling(tasksNode, 'tasks--more'), { passive: true });

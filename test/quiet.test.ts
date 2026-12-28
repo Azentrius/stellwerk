@@ -33,7 +33,7 @@ describe('what wakes the display', () => {
       stateWith({
         sessions: [
           { id: 'a', status: 'waiting', waitingFor: 'question', waitingSince: 5 },
-          { id: 'b', status: 'waiting', waitingFor: 'idle', waitingSince: 6 },
+          { id: 'b', status: 'done', waitingFor: null, waitingSince: null, finishedAt: 6 },
           { id: 'c', status: 'working', waitingFor: null, waitingSince: null },
         ],
         permissions: [{ id: 'r1', outcome: null }, { id: 'r2', outcome: 'allowed' }],

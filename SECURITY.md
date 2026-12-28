@@ -129,6 +129,10 @@ reachable only from the machine it runs on and only by the display it serves:
   first line only who wrote it (`originator`), to tell Codex' command line
   from its app; nothing else of a transcript reaches its state, the display
   or its file `plans.json`;
+- of the agent's last answer in a turn (`last_assistant_message` of the `Stop`
+  hook) the hub keeps the last one or two sentences, at most 300 characters,
+  for the display, and only in memory: never in a file or a log; they go with
+  the session's next prompt, and whoever sees the display can read them;
 - of what tools return, the hub looks only at the desktop app's answer to
   `get_usage` in a `PostToolUse` hook and keeps only the plan's limits from it;
 - for the names of Codex sessions the hub reads Codex' session index
@@ -141,8 +145,8 @@ reachable only from the machine it runs on and only by the display it serves:
   counts;
 - for the display after a restart, the hub keeps the sessions it shows in
   its file `sessions.json`: id, folder, title, project, how full the context
-  is and the last activity; never a prompt, a question, a tool's input or a
-  request, and a request never comes back after a restart;
+  is and the last activity; never a prompt, a question, the agent's last words,
+  a tool's input or a request, and a request never comes back after a restart;
 - Codex events reach the hub through Stellwerk's forwarder, which Codex runs
   as a command hook: it reads the hook token from the token file, posts to
   `127.0.0.1` only, prints only the hub's answer and ends at once without a

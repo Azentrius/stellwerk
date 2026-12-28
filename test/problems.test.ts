@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import type { GitHubView, HardwareView, HubView, UptimeKumaView } from '../src/shared/protocol.js';
 import { pickTexts } from '../ui/src/i18n.ts';
-import { githubLine, hardwareDueLine, hardwareLine, newReleaseLine, rawLogLine, rejectedLine, splitCode, uptimeKumaLine } from '../ui/src/states.ts';
+import { GITHUB_OVERDUE_MS, KUMA_OVERDUE_MS, githubLine, hardwareDueLine, hardwareLine, newReleaseLine, rawLogLine, rejectedLine, splitCode, uptimeKumaLine } from '../ui/src/states.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const cli = fs.readFileSync(path.join(ROOT, 'src', 'cli.ts'), 'utf8');
@@ -63,7 +63,8 @@ test('the status lines are plain text, or a problem with its fix', () => {
   const github = (problem: GitHubView['problem'], syncedAt: number | null): GitHubView => ({ owner: 'example', syncedAt, problem });
   assert.equal(githubLine(null, 0, en), null);
   assert.equal(githubLine(github(null, null), 0, en), 'GitHub: asking');
-  assert.equal(githubLine(github(null, 0), 0, en), 'GitHub: updated just now');
+  assert.equal(githubLine(github(null, 0), GITHUB_OVERDUE_MS - 1, en), null, 'up to date, there is nothing to say');
+  assert.equal(githubLine(github(null, 0), GITHUB_OVERDUE_MS, en), 'GitHub: updated 15 min ago');
   assert.deepEqual(githubLine(github('rejected', 0), 0, en), {
     title: 'GitHub: token rejected',
     fix: 'Create a new token and run `stellwerk github token`.',
@@ -78,7 +79,8 @@ test('the status lines are plain text, or a problem with its fix', () => {
   const kuma = (problem: UptimeKumaView['problem'], updatedAt: number | null): UptimeKumaView => ({ monitors: null, updatedAt, problem });
   assert.equal(uptimeKumaLine(null, 0, en), null);
   assert.equal(uptimeKumaLine(kuma(null, null), 0, en), 'Uptime Kuma: asking');
-  assert.equal(uptimeKumaLine(kuma(null, 0), 20_000, en), 'Uptime Kuma: updated 20 s ago');
+  assert.equal(uptimeKumaLine(kuma(null, 0), KUMA_OVERDUE_MS - 1, en), null);
+  assert.equal(uptimeKumaLine(kuma(null, 0), KUMA_OVERDUE_MS, en), 'Uptime Kuma: updated 5 min ago');
   assert.deepEqual(uptimeKumaLine(kuma('rejected', 0), 0, en), {
     title: 'Uptime Kuma: key rejected',
     fix: 'Create a new API key in Uptime Kuma and run `stellwerk kuma key`.',

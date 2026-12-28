@@ -28,7 +28,7 @@ const knownEvent = z.discriminatedUnion('hook_event_name', [
   z.object({ hook_event_name: z.literal('UserPromptSubmit'), ...common }),
   z.object({ hook_event_name: z.literal('PermissionRequest'), ...common, tool_name: toolName, tool_input: toolInput.default({}) }),
   z.object({ hook_event_name: z.literal('PostToolUse'), ...common, tool_name: toolName, tool_input: toolInput.optional() }),
-  z.object({ hook_event_name: z.literal('Stop'), ...common }),
+  z.object({ hook_event_name: z.literal('Stop'), ...common, last_assistant_message: z.string().optional().catch(undefined) }),
   z.object({ hook_event_name: z.literal('Interrupt'), ...common }),
   z.object({ hook_event_name: z.literal('SessionEnd'), ...common, reason: text(100).optional() }),
   z.object({ hook_event_name: z.literal('SubagentStart'), ...common, agent_id: text(200).optional(), agent_type: text(200).optional() }),
@@ -85,7 +85,7 @@ export function parseCodexInput(body: unknown): CodexParseResult {
         event = { ...base, hook_event_name: 'SubagentStop', agent_id: e.agent_id };
         break;
       case 'Stop':
-        event = { ...base, hook_event_name: 'Stop' };
+        event = { ...base, hook_event_name: 'Stop', last_assistant_message: e.last_assistant_message };
         break;
       case 'UserPromptSubmit':
         event = { ...base, hook_event_name: 'UserPromptSubmit' };

@@ -31,11 +31,11 @@ body {
 
 button { font: inherit; }
 
-/* ---------- the pages and the status column; on the first page the agents, what waits for you and
-   Uptime Kuma's monitors, on the second the calendar and the tasks ---------- */
+/* ---------- the pages and the status column; on the first page the agents and what waits for you, on the
+   second the calendar and the tasks ---------- */
 .board {
   display: grid;
-  grid-template-columns: 80fr 20fr;
+  grid-template-columns: 76fr 24fr;
   grid-template-rows: minmax(0, 1fr);
   height: 100vh;
 }
@@ -55,7 +55,7 @@ button { font: inherit; }
   overscroll-behavior-x: contain;
 }
 .page { display: grid; flex: 0 0 100%; grid-template-rows: minmax(0, 1fr); min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; }
-.page--agents { grid-template-columns: 25fr 35fr 20fr; }
+.page--agents { grid-template-columns: 34fr 42fr; }
 .page--calendar { grid-template-columns: 3fr 2fr; }
 /* A tap that wakes the display at rest swipes no page either. */
 .waking .pages { overflow-x: hidden; }
@@ -80,20 +80,21 @@ button { font: inherit; }
   font-weight: 600;
   line-height: 1.2;
 }
-.count { color: var(--text-subtle); font-weight: 400; font-variant-numeric: tabular-nums; }
+.count { color: var(--text-subtle); font-size: 1rem; font-weight: 400; font-variant-numeric: tabular-nums; }
 
 /* Lists that scroll when they hold more than fits: by finger, mouse wheel and keyboard. Only up and down
    stay in them: a swipe sideways goes on to the pages. */
-.waiting, .agents, .monitors__failing, .status-details, .agenda, .tasks {
+.waiting, .agents, .pulls__list, .decisions__list, .status-details, .agenda, .tasks {
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line-control) transparent;
   overscroll-behavior-y: contain;
 }
-.waiting, .agents, .agenda, .tasks { flex: 1; }
+.agents, .agenda, .tasks { flex: 1; }
 
 .waiting { display: flex; flex-direction: column; gap: var(--sp-lg); padding-inline-end: var(--sp-xs); }
+.pulls__list { padding-inline-end: var(--sp-xs); }
 
 .section-title {
   margin: 0 0 var(--sp-sm);
@@ -108,19 +109,29 @@ button { font: inherit; }
 /* ---------- permission cards (az-card) ---------- */
 .queue { display: flex; flex-direction: column; gap: var(--sp-md); }
 
+/* A permission's card is at most as high as the column (.main), so its buttons are always in view: its input
+   scrolls in its box instead. With something else below, a strip of that stays in view, where the column fades. A question's card is
+   as high as its text: all of it is written out, and Send comes after it. */
 .card {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-md);
+  gap: var(--sp-sm);
   flex: none;
-  padding: var(--sp-lg);
+  box-sizing: border-box;
+  max-block-size: 100cqb;
+  padding: var(--sp-md) var(--sp-lg);
 }
+.queue:has(> .card + .card) > .card, .waiting:has(> .answers:not([hidden])) .card { max-block-size: calc(100cqb - 3.2rem); }
+.waiting .queue > .card--question.card--question { gap: var(--sp-md); max-block-size: none; padding: var(--sp-lg); }
+.card > * { flex: none; }
 
 .card__head { display: flex; flex-direction: column; min-width: 0; }
 .card__line { display: flex; align-items: baseline; gap: var(--sp-sm); min-width: 0; margin: 0; font-size: 1.1rem; }
 .card__name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card__sep { color: var(--text-subtle); }
-.card__tool { font-weight: 600; overflow-wrap: anywhere; }
+.card__tool { display: flex; flex-wrap: wrap; gap: 0 var(--sp-lg); margin: 0; overflow-wrap: anywhere; }
+.card__tool-part { min-width: 0; }
+.card__tool b { font-weight: 600; }
 .card__wait { margin-inline-start: auto; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
 .card__project { margin: 0; color: var(--text-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -147,7 +158,7 @@ button { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .card--remind { animation: none; box-shadow: 0 0 0 2px var(--status-warning); }
 }
-.card--settled :is(.card__head, .input), .card--settled :is(.card__head, .input) * { color: var(--text-disabled); }
+.card--settled :is(.card__head, .card__tool, .input), .card--settled :is(.card__head, .card__tool, .input) * { color: var(--text-disabled); }
 
 /* ---------- questions ---------- */
 /* Everything of a question is written out; a long card scrolls with the column, so Send comes after all of it.
@@ -191,37 +202,41 @@ button { font: inherit; }
 .card--question.card--remind { animation-iteration-count: 12; box-shadow: 0 0 0 2px var(--status-info); }
 .card--settled .option:not([aria-pressed='true']) * { color: var(--text-disabled); }
 
-/* ---------- the tool input ---------- */
-.input { display: flex; flex-direction: column; gap: var(--sp-sm); min-width: 0; }
-.input__field { display: flex; gap: var(--sp-sm); margin: 0; min-width: 0; }
-.input__label { color: var(--text-subtle); flex: none; margin: 0; }
-.input__value { overflow-wrap: anywhere; }
-.input__value.az-mono, .code { font-family: var(--font-mono); font-size: 1rem; }
-.input__note, .input__hidden { margin: 0; }
-.input__note { color: var(--text-subtle); }
-.input__hidden .az-label { white-space: normal; }
-/* Commands, code and paths character by character in the order they were sent, whatever script they are in. */
-.input__value.az-mono, .code { direction: ltr; unicode-bidi: bidi-override; }
-
-.code {
-  margin: 0;
-  max-height: 9.6rem;
+/* ---------- the tool input: all of it in one box, which scrolls ---------- */
+.card > .input {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-sm);
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 4rem;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-control) transparent;
   padding: var(--sp-sm) var(--sp-md);
   background: var(--bg-page);
   border: 1px solid var(--line);
   border-radius: var(--radius-small);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
+.input > * { flex: none; }
+.input__field { display: flex; gap: var(--sp-sm); margin: 0; min-width: 0; }
+.input__label { color: var(--text-subtle); flex: none; margin: 0; }
+.input__value { min-width: 0; overflow-wrap: anywhere; }
+.input__value.az-mono, .code { font-family: var(--font-mono); font-size: 1rem; }
+.input__note, .input__hidden { margin: 0; }
+.input__note { color: var(--text-subtle); overflow-wrap: anywhere; }
+.input__hidden .az-label { white-space: normal; }
+/* Commands, code and paths character by character in the order they were sent, whatever script they are in. */
+.input__value.az-mono, .code { direction: ltr; unicode-bidi: bidi-override; }
+.code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* More below than is in view, as in the lists. */
-.code--more { mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4rem), transparent); }
+.input--more { mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4rem), transparent); }
 /* Says so in words below the box; its room stays once the end was in view. */
 .card__more {
   display: flex;
   align-items: center;
   gap: var(--sp-sm);
-  min-height: 2.4rem;
+  min-height: 2rem;
   padding: 0;
   color: var(--link);
   background: none;
@@ -232,22 +247,10 @@ button { font: inherit; }
   touch-action: manipulation;
 }
 .card__more--done { visibility: hidden; }
-/* A change: "Before" and "After", each above its text. */
+/* A change: "Before" and "After", each above its text, with a line at its side. */
 .change { display: flex; flex-direction: column; gap: var(--sp-xs); }
-.change + .change { margin-block-start: var(--sp-md); }
-
-.fold > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-sm);
-  min-height: 2.4rem;
-  color: var(--link);
-  cursor: pointer;
-  list-style: none;
-}
-.fold > summary::-webkit-details-marker { display: none; }
-.fold[open] > summary .fold__closed, .fold:not([open]) > summary .fold__open { display: none; }
-.fold > :not(summary) { margin-block-start: var(--sp-xs); }
+.change + .change { margin-block-start: var(--sp-sm); padding-block-start: var(--sp-sm); border-block-start: 1px solid var(--line); }
+.change .code { padding-inline-start: var(--sp-md); border-inline-start: 2px solid var(--line-control); }
 
 /* ---------- buttons: az-btn, at least 64 px high ---------- */
 .btn {
@@ -262,10 +265,9 @@ button { font: inherit; }
 }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 
-/* ---------- all clear (az-empty) ---------- */
-.all-clear { flex: 1; justify-content: center; gap: var(--sp-sm); padding: var(--sp-2xl) var(--sp-lg); }
-.all-clear .az-empty__icon { font-size: 2.4rem; margin-block-end: var(--sp-sm); }
-.all-clear .az-empty__title { font-size: 1.4rem; }
+/* ---------- nothing waits: one line, so the pull requests keep the room ---------- */
+.all-clear { display: flex; align-items: center; gap: var(--sp-sm); margin: 0; font-size: 1.3rem; }
+.all-clear__icon { display: inline-flex; color: var(--status-success); }
 
 /* ---------- entries: agents, answers in the app, pull requests ---------- */
 .entries { margin: 0; padding: 0; list-style: none; }
@@ -281,25 +283,28 @@ button { font: inherit; }
 .entry__name { font-weight: 600; }
 .entry__time { flex: none; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
 .entry__details { color: var(--text-subtle); }
-.entry .az-label { flex: none; }
-/* Answers and pull requests in one line each, so they still fit below a card or two: name, details, state,
-   time. */
+.entry .az-label { flex: none; align-items: baseline; }
+/* On the line's baseline with its words, not with its icon: else the row grows by what the icon stands lower. */
+.entry .az-label > .az-icon { align-self: center; }
+/* Answers in one line each, so they still fit below a card or two: name, details, state, time. */
 .entry--short { flex-direction: row; align-items: baseline; gap: var(--sp-md); }
 .entry--short .entry__line { display: contents; }
 .entry--short .entry__name { flex: 0 1 auto; max-width: 45%; }
 .entry--short .entry__details { flex: 1 1 0; }
 .entry--short .az-label { order: 1; }
 .entry--short .entry__time { order: 2; }
-/* The state as its icon alone (the checks of a pull request), in front of the name; its word is the
-   icon's name and tooltip. The place stays when there is no icon, so the names line up. */
+/* A pull request in two lines, with its state as an icon in front: the title and the time, then where it is and
+   the state in words. The place stays when there is no icon, so the names line up. */
+.pull { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr); column-gap: var(--sp-md); }
+.pull > .entry__icon { grid-row: 1 / span 2; align-self: start; margin-block-start: 0.2rem; }
+.pull > .entry__line { grid-column: 2; }
 .entry__icon { flex: none; align-self: center; display: inline-flex; justify-content: center; inline-size: 1.2rem; color: var(--text-subtle); }
 .entry__icon--success { color: var(--status-success); }
+.entry__icon--warning { color: var(--status-warning); }
 .entry__icon--danger { color: var(--status-danger); }
-/* Marks in front of a title, icons alone: a conflict with its base, a draft, whose title is quieter. */
-.pull__mark { margin-inline-end: var(--sp-xs); color: var(--text-subtle); }
-.pull__mark--warning { color: var(--status-warning); }
+/* A draft is quieter. */
 .pull--draft .entry__name { color: var(--text-subtle); font-weight: 400; }
-/* Dependabot's updates of a repository: one line, opened by a tap; its pull requests below it, indented. */
+/* Dependabot's updates: one line, opened by a tap; its pull requests below it, indented. */
 .pull--updates .entry__name > .az-icon { margin-inline-end: var(--sp-xs); color: var(--text-subtle); }
 .pull--nested { padding-inline-start: calc(var(--sp-xs) + 1.2rem + var(--sp-md)); }
 .agent--ended .entry__name { color: var(--text-disabled); font-weight: 400; }
@@ -310,8 +315,13 @@ button { font: inherit; }
 .entry--meter { display: grid; grid-template-columns: 2.8rem minmax(0, 1fr); column-gap: var(--sp-md); align-items: center; }
 .entry--meter > .meter { grid-row: 1 / span 2; }
 .entry--meter > .entry__line { grid-column: 2; }
-/* What a session runs with, on a third line. */
-.agent--run > .meter { grid-row: 1 / span 3; }
+/* Its state at the right of the name: plain and grey, or a label when it is for somebody. */
+.agent__state { flex: none; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
+.agent .az-label { line-height: 1.35; font-variant-numeric: tabular-nums; }
+/* What it asks or said last, on up to two lines; all of it once it is open. */
+.agent--words > .meter { grid-row: 1 / span 3; }
+.agent__words { grid-column: 2; display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.agent__words--whole { display: block; }
 .meter { display: flex; flex-direction: column; gap: 0.3rem; color: var(--text-subtle); }
 .meter__value { font-size: 1rem; line-height: 1; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .meter__bar { display: block; height: 0.2rem; overflow: hidden; background: var(--line); border-radius: var(--radius-pill); }
@@ -332,41 +342,36 @@ button { font: inherit; }
 .agent__details { grid-column: 2; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-xs) var(--sp-md); margin: var(--sp-xs) 0 0; color: var(--text-subtle); }
 .agent__details dt { color: var(--text-subtle); }
 .agent__details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
-/* The line behind which the sessions at rest wait: quiet, but as high as a button, so a finger finds it. */
+/* The line behind which the sessions wait that ended or rest: quiet, but as high as a button. */
 .resting { border-block-end: 1px solid var(--line); }
-/* The last decisions at the foot of the waiting column, above GitHub's line: one such line, folded by
-   default. Open, the list lies over the area of the cards (the same grid cell), from the line upwards, and
-   scrolls there; the cards keep their place. The section itself makes no box, so line and list sit in the
-   column's grid. */
-.col--waiting {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: 'title' 'main' 'line' 'foot';
-}
-.col--waiting > .col__title { grid-area: title; }
-.col--waiting > .waiting, .col--waiting > .all-clear { grid-area: main; }
-.decisions { display: contents; }
-.decisions__toggle { grid-area: line; border-block-start: 1px solid var(--line); }
-.decisions__list {
-  grid-area: main;
-  align-self: end;
+/* The middle column: the cards and answers, below them the pull requests; at its foot the lines a tap opens.
+   While a card waits, the pull requests are one of these lines. An open list lies over the cards, from the
+   lines upwards, and scrolls there; the cards keep their place. */
+.main { position: relative; display: flex; flex: 1; flex-direction: column; gap: var(--sp-lg); min-height: 0; container-type: size; }
+.main > .waiting { flex: 0 1 auto; }
+.main > .waiting:has(> .queue:not([hidden])) { flex: 1 1 0; }
+.pulls { display: flex; flex: 1 1 0; flex-direction: column; min-height: 9rem; }
+.pulls--over > .section-title { display: none; }
+.pulls--over, .decisions__list {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
   z-index: 1;
   box-sizing: border-box;
   max-block-size: 100%;
   min-block-size: 0;
   margin: 0;
   padding: var(--sp-xs) var(--sp-sm);
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-control) transparent;
   background: var(--bg-floating);
   border: 1px solid var(--line);
   border-block-end: 0;
   border-radius: var(--radius-small) var(--radius-small) 0 0;
 }
-.resting__toggle, .decisions__toggle {
+.feet { display: flex; flex: none; border-block-start: 1px solid var(--line); }
+.feet:not(:has(> :not([hidden]))) { border: 0; }
+.fold-line {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: var(--sp-sm);
   width: 100%;
@@ -378,32 +383,33 @@ button { font: inherit; }
   cursor: pointer;
   touch-action: manipulation;
   text-align: start;
+  white-space: nowrap;
 }
+.feet > .fold-line { width: auto; }
+.fold-line__note { display: inline-flex; align-items: center; gap: var(--sp-xs); }
+.fold-line__note .az-icon { color: var(--status-danger); }
 
 /* More below than is in view: the bottom fades out. */
-.waiting--more, .monitors__failing--more, .agenda--more, .tasks--more { mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent); }
+.waiting--more, .pulls__list--more, .agenda--more, .tasks--more { mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent); }
 
 /* ---------- Uptime Kuma's monitors: what fails stands out, what works is a number ---------- */
-.monitors { display: flex; flex-direction: column; gap: var(--sp-sm); flex: 1; min-height: 0; }
-.monitors .col__title { margin-block-end: var(--sp-xs); }
-/* As high as the failing monitors need, at most what is left above the lines below it; then it scrolls.
-   The focus ring inside: the fade's mask cuts off what is drawn outside. */
-.monitors__failing { display: flex; flex-direction: column; flex: 0 1 auto; }
-.monitors__failing:focus-visible { outline-offset: -2px; }
+.monitors { flex: none; }
+.monitors .section-title { margin-block-end: var(--sp-xs); }
 /* The name on its own line, whole, over as many lines as it needs: it is what tells which service fails.
    Then the label and how long. Down: the name large, the label filled. Pending: quieter, the name in the
    text's size and weight. */
-.monitor { gap: var(--sp-xs); }
+.monitor { gap: var(--sp-xs); padding-inline: 0; }
 .monitor .entry__name { white-space: normal; overflow-wrap: anywhere; }
 .monitor .entry__time { margin-inline-start: auto; }
 .monitor--down { padding-block: var(--sp-sm) var(--sp-md); }
 .monitor--down .entry__name { font-size: 1.3rem; line-height: 1.2; }
 .monitor--pending .entry__name { font-weight: 400; }
 .monitors__ok { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-xs) var(--sp-md); margin: 0; color: var(--text-subtle); }
-.monitors__ok .az-label { white-space: nowrap; }
-.monitors__state { margin-block-start: auto; color: var(--text-subtle); }
-/* GitHub's line at the foot of its column, below the pull requests, as Uptime Kuma's is in its own. */
-.col--waiting .github-state { grid-area: foot; margin-block-start: var(--sp-sm); }
+.monitors > .entries .entry:last-child { border-block-end: 0; }
+.monitors > .monitors__ok { margin-block-start: var(--sp-xs); }
+.monitors__state { margin-block-start: var(--sp-xs); color: var(--text-subtle); }
+/* GitHub's line at the foot of its column, when there is something to say. */
+.col--waiting .github-state { flex: none; margin-block-start: var(--sp-sm); }
 
 /* ---------- the calendar page: now and next, the days; the tasks (calendar.ts) ---------- */
 .col--calendar, .col--tasks { gap: var(--sp-md); }
@@ -435,25 +441,20 @@ button { font: inherit; }
 .calendar-state, .tasks-state { flex: none; }
 
 /* ---------- status column ---------- */
-.col--status { gap: var(--sp-sm); }
+.col--status { gap: var(--sp-md); }
 .col--status p { margin: 0; }
-/* Below the hub’s state: its hints, then the hardware and the plans’ usage at the foot. When they hold more
-   than fits (an alert or two above the gauges), they scroll together, the clock and the hub’s state staying
-   in place; the bottom fades out while more is below. The focus ring inside, as the mask cuts off what is
-   drawn outside. */
-.status-details { display: flex; flex-direction: column; gap: var(--sp-sm); flex: 1; }
+/* Below the tabs: the hub's hints, the monitors, then the hardware and the plans' usage at the foot. When they
+   hold more than fits, they scroll together, the clock and the tabs staying in place; the bottom fades out while
+   more is below. The focus ring inside, as the mask cuts off what is drawn outside. */
+.status-details { display: flex; flex-direction: column; gap: var(--sp-md); flex: 1; }
 .status-details:focus-visible { outline-offset: -2px; }
 /* While they scroll, a little room between the values and the scroll bar. */
-.monitors__failing[data-scrolls], .status-details[data-scrolls] { padding-inline-end: var(--sp-sm); }
+.pulls__list[data-scrolls], .status-details[data-scrolls] { padding-inline-end: var(--sp-sm); }
 .status-details--more { mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent); }
-/* The product name as the design system sets a name without suffix: in the font of the place, with the
-   word mark's dot in signature. */
-.wordmark { margin: 0; font-family: var(--az-font-head); font-size: 2.3rem; font-weight: 600; line-height: 1.1; letter-spacing: 0.01em; }
-.wordmark::after { content: "."; color: var(--signature); }
 .clock { font-size: 3.4rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .col--status .az-label { white-space: normal; }
-.last-event, .github-state, .hardware-state { color: var(--text-subtle); }
-/* The pages' tabs below the hub's state, an icon for each page, as the design system draws tabs (az-tabs):
+.github-state, .hardware-state { color: var(--text-subtle); }
+/* The pages' tabs below the clock, an icon for each page, as the design system draws tabs (az-tabs):
    the one that shows in the text colour over a line in signature. Each 64 px wide and 56 px high, so five
    fit and the hardware and the plans still do below; on another page the first one carries how much waits there, in the colour of attention. */
 .page-tabs { display: flex; flex: none; gap: var(--sp-xs); border-block-end: 1px solid var(--line); }
@@ -494,10 +495,10 @@ button { font: inherit; }
 }
 /* An error says what happened and how to fix it (az-alert), in the display's text size; a little tighter
    than usual, so that two of them fit in the narrow column. */
-:is(.col--status, .col--waiting, .col--monitors, .col--calendar, .col--tasks) .az-alert { gap: var(--sp-xs) var(--sp-sm); padding: var(--sp-sm); }
-:is(.col--status, .col--waiting, .col--monitors, .col--calendar, .col--tasks) .az-alert__icon { font-size: 1rem; line-height: 1.35; }
-:is(.col--status, .col--waiting, .col--monitors, .col--calendar, .col--tasks) .az-alert__title { font-size: 1rem; }
-:is(.col--status, .col--waiting, .col--monitors, .col--calendar, .col--tasks) .az-alert code { font-family: var(--font-mono); font-size: 1rem; }
+:is(.col--status, .col--waiting, .col--calendar, .col--tasks) .az-alert { gap: var(--sp-xs) var(--sp-sm); padding: var(--sp-sm); }
+:is(.col--status, .col--waiting, .col--calendar, .col--tasks) .az-alert__icon { font-size: 1rem; line-height: 1.35; }
+:is(.col--status, .col--waiting, .col--calendar, .col--tasks) .az-alert__title { font-size: 1rem; }
+:is(.col--status, .col--waiting, .col--calendar, .col--tasks) .az-alert code { font-family: var(--font-mono); font-size: 1rem; }
 
 /* Hardware and the plans' usage at the foot of the status column: label, bar and percent, then a value
    (temperature, memory, when a limit starts again). All rows share one grid, so the bars line up. */
@@ -520,6 +521,7 @@ button { font: inherit; }
 /* The Azentrius signature below everything, without a link: the display is a kiosk. */
 .col--status .az-signature { gap: var(--sp-xs) var(--sp-md); margin-block-start: var(--sp-sm); padding-block-start: var(--sp-md); font-size: 1rem; }
 .az-signature__mark { font-size: 1.3rem; }
+.col--status h1 { margin: 0; font: inherit; }
 
 /* ---------- at rest: nothing new for a while and no open request (quiet.ts) ---------- */
 /* Dimmed to about a quarter; the status column with the clock a little less, so the time can still be
@@ -533,15 +535,16 @@ button { font: inherit; }
 .night .col--status { filter: brightness(0.3); }
 
 /* ---------- toast: a note, with its icon ---------- */
+/* In the row of the headings, at the end of the pages: there is nothing to tap there, so it takes no tap meant
+   for what it covers. The status column beside it is 24fr of 100 wide. */
 .toast {
   position: fixed;
-  inset-block-end: var(--sp-lg);
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
+  inset-block-start: var(--sp-xs);
+  inset-inline-end: calc(24% + var(--sp-lg));
   display: flex;
   align-items: center;
   gap: var(--sp-sm);
-  padding: var(--sp-sm) var(--sp-lg);
+  padding: var(--sp-xs) var(--sp-lg);
   background: var(--bg-floating);
   border: 2px solid var(--status-info);
   border-radius: var(--radius-pill);

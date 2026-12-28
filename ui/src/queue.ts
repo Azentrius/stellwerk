@@ -1,7 +1,8 @@
 // The cards in "waiting for you": one per permission request or question, permissions first, then the oldest on top.
-// Cards are kept by id and updated in place, so an opened fold stays open. Allow counts only for what the person saw: a command longer
-// than its box has to be read to its end first, and a card that has only just come under the finger takes no
-// tap.
+// Cards are kept by id and updated in place, so what was scrolled stays. A permission's card is never higher than
+// the column: all of the tool's input stands in one box that scrolls, and the buttons stay in view below it.
+// Allow counts only for what the person saw: an input longer than its box has to be read to its end first, and a
+// card that has only just come under the finger takes no tap.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -14,7 +15,7 @@ import { reminds } from './due.ts';
 import { Questions } from './question.ts';
 import { answerNote, questionState } from './states.ts';
 import { duration } from './time.ts';
-import { renderToolInput } from './tool-input.ts';
+import { hiddenNote, renderToolInput, renderToolName } from './tool-input.ts';
 import { visible } from './visible.ts';
 
 /** How long a card that came or moved takes no tap: a finger already on its way was meant for something else. */
@@ -38,16 +39,21 @@ interface Card {
   appLabel: Text;
   /** A decision was sent and its answer is still out. */
   busy: boolean;
-  /** What stands open on the card in a box that scrolls (a command, parameters); folded parts say so themselves. */
-  code: HTMLElement | null;
+  /** The box with all of the tool's input, which scrolls; null for questions, whose card has none. */
+  box: HTMLElement | null;
   /** Below that box while it holds more than fits: says so, and a tap shows the next part. */
   more: HTMLButtonElement;
   /** The end of that box was in view. */
   read: boolean;
   /** Until then it holds text that was not in view, and Allow waits. */
   unread: boolean;
+  /** How high the box was when last looked at, and whether its end was in view then. */
+  height: number;
+  atEnd: boolean;
   /** From when on the card takes taps, on the clock of the events (performance.now()). */
   steadyAt: number;
+  /** Where its buttons stood in the column's list after the last change, however far that is scrolled. */
+  place: number;
 }
 
 export class QueueView {
@@ -76,8 +82,8 @@ export class QueueView {
     this.onTooSoon = onTooSoon;
     list.addEventListener('pointerdown', (event) => (this.pressedAt = event.timeStamp), { passive: true });
     list.addEventListener('click', (event) => this.onClick(event));
-    // Neither bubbles: a box scrolls, a fold opens.
-    for (const type of ['scroll', 'toggle']) list.addEventListener(type, (event) => this.onLook(event), { capture: true, passive: true });
+    // A box scrolls; that does not bubble.
+    list.addEventListener('scroll', (event) => this.onLook(event), { capture: true, passive: true });
   }
 
   /** Shows the requests; returns the ids of open requests that are new on the display. */
@@ -119,14 +125,22 @@ export class QueueView {
     this.list.hidden = permissions.length === 0;
   }
 
-  /** Makes a change to the cards; one that came or whose buttons moved with it takes no tap for a moment. */
-  private changing(change: () => void): void {
+  /**
+   * Makes a change to the cards or to what stands around them (a card is as high as the column allows); one that
+   * came or whose buttons moved, with it or since the last one, takes no tap for a moment. Scrolling the column by
+   * hand between two changes is no such move.
+   */
+  changing(change: () => void): void {
     const top = (card: Card) => card.allow.getBoundingClientRect().top;
     const before = new Map([...this.cards.values()].map((card) => [card, top(card)]));
     change();
     const steadyAt = performance.now() + STEADY_MS;
+    const scrolled = this.list.parentElement?.scrollTop ?? 0;
     for (const card of this.cards.values()) {
-      if (Math.abs(top(card) - (before.get(card) ?? Infinity)) >= 1) card.steadyAt = steadyAt;
+      const now = top(card);
+      const place = now + scrolled;
+      if (Math.abs(now - (before.get(card) ?? Infinity)) >= 1 || Math.abs(place - card.place) >= 1) card.steadyAt = steadyAt;
+      card.place = place;
     }
   }
 
@@ -166,7 +180,7 @@ export class QueueView {
   }
 
   /**
-   * Looks which commands go on below their box: at each render, once the cards show (without a place on the
+   * Looks which inputs go on below their box: at each render, once the cards show (without a place on the
    * page nothing has a height), and with time, as it depends on the fonts and the window too.
    */
   look(): void {
@@ -175,18 +189,22 @@ export class QueueView {
     });
   }
 
-  /** Whether the card's box holds more than was in view so far: then it says so, and Allow waits. */
+  /** Whether the card's box holds more than was in view so far: then it says so, and Allow waits for its end. */
   private measure(card: Card): void {
-    for (const box of card.root.querySelectorAll<HTMLElement>('.code')) fadeWhileMore(box, 'code--more');
-    const { code, more } = card;
-    if (!code) return;
-    const long = code.scrollHeight - code.clientHeight > 4;
-    if (long && !code.classList.contains('code--more')) card.read = true;
+    const { box, more } = card;
+    if (!box) return;
+    // A card gives way when another one comes: whoever had read to the end goes on seeing it.
+    if (card.atEnd && box.clientHeight < card.height) box.scrollTop = box.scrollHeight;
+    const below = fadeWhileMore(box, 'input--more');
+    const long = box.scrollHeight - box.clientHeight > 4;
+    if (long && !below) card.read = true;
+    card.height = box.clientHeight;
+    card.atEnd = long && !below;
     card.unread = long && !card.read;
     // For the keyboard. The line below keeps its room once the end was in view, so the buttons stay in place.
-    if (long) code.tabIndex = 0;
+    if (long) box.tabIndex = 0;
     more.hidden = !long;
-    if (!card.unread && document.activeElement === more) code.focus({ preventScroll: true });
+    if (!card.unread && document.activeElement === more) box.focus({ preventScroll: true });
     more.classList.toggle('card__more--done', !card.unread);
     this.enable(card);
   }
@@ -208,22 +226,25 @@ export class QueueView {
     const head = el('header', 'card__head');
     const line = el('p', 'card__line');
     const wait = el('span', 'card__wait');
-    const what = view.questions ? label(questionState(t)) : el('span', 'card__tool', view.tool);
-    line.append(el('span', 'card__name', name), el('span', 'card__sep', '·'), what, wait);
+    line.append(el('span', 'card__name', name));
+    if (view.questions) line.append(el('span', 'card__sep', '·'), label(questionState(t)));
+    line.append(wait);
     head.append(line);
     const projectLine = el('p', 'card__project');
     head.append(projectLine);
     const questions = view.questions ? new Questions(view.questions, t) : null;
-    const input = questions?.root ?? renderToolInput(view.tool, view.input, view.mcpServer, t);
-    const code = input.querySelector<HTMLElement>(':scope > .code');
+    const box = questions ? null : renderToolInput(view.tool, view.input, t);
     const more = el('button', 'card__more');
     more.type = 'button';
     more.hidden = true;
     more.append(icon('angle-down'), document.createTextNode(t.readOn));
-    code?.after(more);
     const note = el('p', 'card__note');
     note.hidden = questions === null;
-    root.append(head, input, note);
+    if (questions) root.append(head, questions.root, note);
+    else {
+      const hidden = hiddenNote(view.input, t);
+      root.append(head, renderToolName(view.tool, view.mcpServer, t), ...(hidden ? [hidden] : []), box!, more);
+    }
 
     const hold = el('div', 'card__hold');
     const bar = el('span', 'card__hold-bar');
@@ -256,7 +277,7 @@ export class QueueView {
     foot.append(actions, outcome);
     root.append(foot);
     const appLabel = buttons.at(-1)!.lastChild as Text;
-    return { view, root, wait, bar, outcome, buttons, allow: buttons[0]!, questions, note, busy: false, project: projectLine, appLabel, code, more, read: false, unread: false, steadyAt: 0 };
+    return { view, root, wait, bar, outcome, buttons, allow: buttons[0]!, questions, note, busy: false, project: projectLine, appLabel, box, more, read: false, unread: false, height: 0, atEnd: false, steadyAt: 0, place: Infinity };
   }
 
   private refresh(card: Card): void {
@@ -292,8 +313,8 @@ export class QueueView {
     if (!button || button.disabled || !card || card.view.outcome !== null) return;
     if (button === card.more) {
       // The next part, with the lines under the fade once more on top.
-      const line = parseFloat(getComputedStyle(card.code!).lineHeight) || 0;
-      card.code!.scrollBy({ top: card.code!.clientHeight - 2 * line });
+      const line = parseFloat(getComputedStyle(card.box!).lineHeight) || 0;
+      card.box!.scrollBy({ top: card.box!.clientHeight - 2 * line });
       return;
     }
     if (!button.dataset.decision && !button.dataset.option) return;

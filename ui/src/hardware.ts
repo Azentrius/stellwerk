@@ -30,22 +30,24 @@ export function renderHardware(list: HTMLElement, hardware: HardwareView | null,
   list.replaceChildren(...rows);
 }
 
+/** From this age on the title says how old a provider's values are. */
+const PLAN_OLD_MS = 3_600_000;
+
+/** All plans' limits under one title, each row named by its provider and window. */
 export function renderPlans(container: HTMLElement, plans: readonly PlanView[], now: number, texts: Texts): void {
-  container.replaceChildren(
-    ...plans.map((plan) => {
-      const section = el('section', 'gauge-section');
-      const list = el('dl', 'gauges');
-      for (const limit of currentLimits(plan, now)) {
-        const used = percent(limit.used, texts);
-        const tone = meterTone(limit.used);
-        const shown = tone === 'neutral' ? used : label(state(tone, used));
-        list.append(gaugeRow(limitName(limit, texts), limit.used, shown, resetText(limit.resetsAt, now, texts)));
-      }
-      const title = `${texts.planTitle(texts.providers[plan.provider])} · ${ago(now - plan.recordedAt, texts)}`;
-      section.append(el('h2', 'section-title', title), list);
-      return section;
-    }),
-  );
+  const old = plans.filter((plan) => now - plan.recordedAt >= PLAN_OLD_MS).map((plan) => `${texts.providers[plan.provider]} ${ago(now - plan.recordedAt, texts)}`);
+  const list = el('dl', 'gauges');
+  for (const plan of plans) {
+    for (const limit of currentLimits(plan, now)) {
+      const used = percent(limit.used, texts);
+      const tone = meterTone(limit.used);
+      const shown = tone === 'neutral' ? used : label(state(tone, used));
+      list.append(gaugeRow(`${texts.providers[plan.provider]} ${limitName(limit, texts)}`, limit.used, shown, resetText(limit.resetsAt, now, texts)));
+    }
+  }
+  const section = el('section', 'gauge-section');
+  section.append(el('h2', 'section-title', [texts.plansTitle, ...old].join(' · ')), list);
+  container.replaceChildren(...(plans.length > 0 ? [section] : []));
 }
 
 export function isHot(gauge: Gauge): boolean {

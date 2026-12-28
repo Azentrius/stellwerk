@@ -4,6 +4,10 @@
 
 import type { Texts } from './i18n.ts';
 
+const DAY = 24 * 3600;
+/** From two days on, days say more than hours. */
+const DAYS_FROM = 2 * DAY;
+
 /** Wall clock, hours and minutes. */
 export function clock(ms: number): string {
   const d = new Date(ms);
@@ -25,7 +29,8 @@ export function elapsed(ms: number, texts: Texts): string {
   if (seconds < 2) return texts.now;
   if (seconds < 60) return `${seconds} s`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
-  return `${Math.floor(seconds / 3600)} h`;
+  if (seconds < DAYS_FROM) return `${Math.floor(seconds / 3600)} h`;
+  return texts.days(Math.floor(seconds / DAY));
 }
 
 /** How long ago: "vor 3 s", "vor 4 min", "vor 2 h". */
@@ -34,5 +39,6 @@ export function ago(ms: number, texts: Texts): string {
   if (seconds < 2) return texts.justNow;
   if (seconds < 60) return texts.ago(seconds, 's');
   if (seconds < 3600) return texts.ago(Math.floor(seconds / 60), 'min');
-  return texts.ago(Math.floor(seconds / 3600), 'h');
+  if (seconds < DAYS_FROM) return texts.ago(Math.floor(seconds / 3600), 'h');
+  return texts.ago(Math.floor(seconds / DAY), 'd');
 }

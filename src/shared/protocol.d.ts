@@ -9,10 +9,10 @@
 export type SessionStatus = 'permission' | 'waiting' | 'working' | 'done' | 'unknown' | 'ended';
 
 /**
- * What a waiting session waits for: an answer to a question, the approval of a plan, some input, a
- * permission whose card is open in the app, or only the next prompt.
+ * What a waiting session waits for: an answer to a question, the approval of a plan, some input, or a
+ * permission whose card is open in the app. One that only has no next prompt is done.
  */
-export type WaitingFor = 'question' | 'plan' | 'input' | 'permission' | 'idle';
+export type WaitingFor = 'question' | 'plan' | 'input' | 'permission';
 
 /** Whose agent a session is: Claude Code (the Claude app or CLI) or Codex (the Codex app). */
 export type Provider = 'claude' | 'codex';
@@ -42,6 +42,12 @@ export interface SessionView {
   cwd: string;
   title: string | null;
   status: SessionStatus;
+  /** Since when it has this status: the oldest open request, what it waits for, its prompt or its turn's end; null when unknown. */
+  since: number | null;
+  /** When its last turn came to its own end; null while it works, when it was stopped or waits for something. */
+  finishedAt: number | null;
+  /** The last one or two sentences of its last turn, as plain text; null while it works or when not known. */
+  lastWords: string | null;
   /** What waits in the app, also next to a card on the display; a question on the display is not it. */
   waitingFor: WaitingFor | null;
   waitingSince: number | null;

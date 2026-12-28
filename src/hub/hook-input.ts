@@ -37,6 +37,8 @@ const knownEvent = z.discriminatedUnion('hook_event_name', [
     ...common,
     /** What still runs in the background. Only its state is kept, not the command. */
     background_tasks: extra(z.array(z.object({ status: extra(text(50)) })).max(1000)),
+    /** The turn's last answer. The hub keeps only its last words (last-words.ts), and only in memory. */
+    last_assistant_message: extra(z.string()),
   }),
   // The turn was stopped: by the user, another session or the system. No Stop follows.
   z.object({ hook_event_name: z.literal('Interrupt'), ...common, source: extra(text(50)) }),

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.14.0 – 2026-12-28
+
+A clearer display: three columns, two lines per session, colour only for what needs you, and the buttons of a
+card always in view.
+
+- **Colour means you.** Only what waits for you, what is newly done and what is broken is coloured. A session at
+  work is grey, in whatever mode; of the modes only the one that skips every check keeps the colour of
+  attention. "Hub connected", "last event" and "updated" are gone: the display speaks up when that is no longer so.
+- **Two lines per session,** so eight fit without scrolling: the name with its state and since when, below it
+  project, agent, model, effort and mode. In each group the longest comes first. Ended sessions go straight behind
+  the line at the foot, with those at rest.
+- **Newly done:** a session whose turn came to its end is marked until you tap it, open it from the display or
+  give it its next prompt, also after the display was loaded again.
+- **Last words:** a newly done session shows the last one or two sentences of its agent, at most 300 characters,
+  and one that waits its question or else those. The hub keeps them in memory only, in no file and no log. Whoever
+  sees the display can read them.
+- **An idle session no longer counts as waiting.** It is done; nobody is asked anything.
+- **The number at "Waiting for you"** counts requests, questions and answers due in the app, no longer the pull
+  requests, and says since when the longest waits.
+- **A card's buttons are always in view.** All of the tool's input stands in one box that scrolls, nothing is
+  folded away, and the tool and its server are named once. **Allow** waits until the end of that box was in view:
+  as before for a long command, now also for file changes, new files and further parameters, which could be allowed
+  without having been opened.
+- **Pull requests** have two lines, with their checks, conflict and draft in words, those that failed first.
+  Dependabot's of all repositories stand behind one line. While a card is there, the pull requests give way to it
+  behind a line at the foot.
+- **Uptime Kuma, hardware and the plans' usage** share the status column. The plans' limits are one block.
+- **Short messages** ("Opening in Claude …") stand in the row of the headings, no longer at the foot, where they
+  covered the lines to tap for a few seconds.
+- Times of two days and more are given in days.
+
 ## 0.13.1 – 2026-12-27
 
 Codex' hooks keep working after an update. This once they have to be allowed in Codex again, then no more.

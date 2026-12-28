@@ -20,7 +20,7 @@ import type {
 } from '../../src/shared/protocol.js';
 
 export type Lang = 'en' | 'de';
-export type TimeUnit = 's' | 'min' | 'h';
+export type TimeUnit = 's' | 'min' | 'h' | 'd';
 
 export interface Texts {
   queueTitle: string;
@@ -30,14 +30,24 @@ export interface Texts {
   noSessions: string;
   status: Record<SessionStatus, string>;
   /** Why a session waits for an answer in the app. */
-  waitingFor: Record<Exclude<WaitingFor, 'idle'>, string>;
+  waitingFor: Record<WaitingFor, string>;
+  /** A turn that came to its end and that nobody has looked at yet. */
+  newlyDone: string;
+  /** What the agents' title says: how many wait, are newly done and work; what is none is left out. */
+  agentsSummary: (counts: { waiting: number; newlyDone: number; working: number }) => string;
+  /** What the waiting column's title says: how many, and since when the longest waits (null: only just). */
+  waitingSummary: (n: number, longest: string | null) => string;
   since: (duration: string) => string;
   pullsTitle: string;
+  /** The line behind which the pull requests stand while a card is there. */
+  pullsMore: (n: number) => string;
+  failed: (n: number) => string;
+  projects: (n: number) => string;
   /** The name of the mark in front of a draft's title. */
   draft: string;
   /** The name of the mark in front of a pull request that cannot be merged for conflicts with its base. */
   conflict: string;
-  /** The line behind which Dependabot's pull requests of a repository stand (two or more). */
+  /** The line behind which Dependabot's pull requests stand (two or more). */
   updates: (n: number) => string;
   /** Its tooltip, closed and open. */
   showUpdates: string;
@@ -56,8 +66,10 @@ export interface Texts {
   /** The column of Uptime Kuma's monitors. */
   monitorsTitle: string;
   monitorStatus: { down: string; pending: string };
+  /** Beside the title when several fail. */
+  monitorsFailing: (n: number) => string;
   /** The monitors that do not fail, as numbers only: "35 up", "1 in maintenance". */
-  monitorsUp: (n: number) => string;
+  monitorsUp: (n: number, failing: number) => string;
   monitorsMaintenance: (n: number) => string;
   monitorsNone: string;
   uptimeKuma: {
@@ -66,8 +78,8 @@ export interface Texts {
     problem: Record<UptimeKumaProblem, string>;
     fix: Record<UptimeKumaProblem, string>;
   };
-  /** The title over a provider's limits: "Codex plan usage". */
-  planTitle: (provider: string) => string;
+  /** The title over the plans' limits; values an hour old or more say so per provider: "Claude 3 h ago". */
+  plansTitle: string;
   /** A limit's window by its length in minutes: "5 h", "Week". */
   planWindow: (minutes: number) => string;
   /** When a limit's window starts again: "until 14:20", "until Fri". */
@@ -82,7 +94,6 @@ export interface Texts {
   /** The same for a session of Codex' command line, whose own card shows in its terminal. */
   inTerminal: string;
   outcome: Record<PermissionOutcome, string>;
-  hubConnected: string;
   hubDisconnected: string;
   hubDisconnectedFix: string;
   /** Requests the hub turned away: how many, and when and why the last; the reason never quotes a request. */
@@ -99,13 +110,13 @@ export interface Texts {
   /** The display was opened without its start file. */
   notSignedIn: string;
   notSignedInFix: string;
-  lastEvent: (ago: string) => string;
-  noEvent: string;
   ago: (n: number, unit: TimeUnit) => string;
   justNow: string;
+  /** Days as a length of time. */
+  days: (n: number) => string;
   subagents: (n: number) => string;
-  /** The line behind which the sessions at rest wait, closed and open. */
-  restingMore: (n: number) => string;
+  /** The line behind which the sessions that ended or rest wait, closed and open. */
+  restingMore: (n: number, newlyDone: number) => string;
   decisionsTitle: (n: number) => string;
   /** A session's details, opened by a tap on it. */
   details: {
@@ -135,7 +146,7 @@ export interface Texts {
   modes: Record<SessionMode, { short: string; long: string }>;
   /** How a request ended, shortly, for the list of the last decisions. */
   decided: Record<PermissionOutcome, string>;
-  restingHide: (n: number) => string;
+  restingHide: string;
   /** Whose agent a session is, shown for every session alike. */
   providers: Record<Provider, string>;
   /** Codex' command line, in place of the provider's name. */
@@ -171,7 +182,6 @@ export interface Texts {
   opening: Record<OpenedIn, string>;
   command: string;
   file: string;
-  change: string;
   changes: (n: number) => string;
   /** The old and the new text of a change. */
   before: string;
@@ -180,7 +190,6 @@ export interface Texts {
   replaceAll: string;
   server: string;
   tool: string;
-  parameters: string;
   moreParameters: string;
   /** Above a request whose input has characters that show nothing or turn the text (visible.ts). */
   hiddenCharacters: string;
@@ -242,8 +251,15 @@ const en: Texts = {
     input: 'Needs input',
     permission: 'Permission',
   },
+  newlyDone: 'Newly done',
+  agentsSummary: ({ waiting, newlyDone, working }) =>
+    [waiting > 0 && `${waiting} waiting`, newlyDone > 0 && `${newlyDone} newly done`, working > 0 && `${working} working`].filter(Boolean).join(' · '),
+  waitingSummary: (n, longest) => (longest === null ? `${n}` : n === 1 ? `1 · for ${longest}` : `${n} · longest for ${longest}`),
   since: (d) => `for ${d}`,
-  pullsTitle: 'Open pull requests',
+  pullsTitle: 'Pull requests',
+  pullsMore: (n) => (n === 1 ? '1 pull request' : `${n} pull requests`),
+  failed: (n) => `${n} failed`,
+  projects: (n) => (n === 1 ? '1 project' : `${n} projects`),
   draft: 'Draft',
   conflict: 'Conflict',
   updates: (n) => `${n} dependency updates`,
@@ -288,7 +304,8 @@ const en: Texts = {
   },
   monitorsTitle: 'Monitoring',
   monitorStatus: { down: 'Down', pending: 'Retrying' },
-  monitorsUp: (n) => `${n} up`,
+  monitorsFailing: (n) => `${n} failing`,
+  monitorsUp: (n, failing) => (failing > 0 ? `${n} others up` : `${n} up`),
   monitorsMaintenance: (n) => `${n} in maintenance`,
   monitorsNone: 'No monitors reported.',
   uptimeKuma: {
@@ -305,7 +322,7 @@ const en: Texts = {
       unexpected: 'Check the address and set it again: `stellwerk kuma key --url ADDRESS`.',
     },
   },
-  planTitle: (provider) => `${provider} plan usage`,
+  plansTitle: 'Plan usage',
   planWindow: (m) =>
     m === 10_080 ? 'Week' : m % 1440 === 0 ? (m === 1440 ? 'Day' : `${m / 1440} days`) : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`,
   resets: (at) => `until ${at}`,
@@ -326,7 +343,6 @@ const en: Texts = {
     answered: 'Answered',
     'answer-unconfirmed': 'Not confirmed, look in the app',
   },
-  hubConnected: 'Hub connected',
   hubDisconnected: 'Hub disconnected, reconnecting',
   hubDisconnectedFix: 'If it does not come back, start the task "Stellwerk hub" and reload the display.',
   rejected: {
@@ -353,12 +369,11 @@ const en: Texts = {
   },
   notSignedIn: 'Display not signed in',
   notSignedInFix: 'Open it with its start file, `display.html` in `%LOCALAPPDATA%\\stellwerk`, or start the task "Stellwerk display" again.',
-  lastEvent: (ago) => `last event ${ago}`,
-  noEvent: 'no event yet',
-  ago: (n, unit) => `${n} ${unit} ago`,
+  ago: (n, unit) => (unit === 'd' ? `${n} days ago` : `${n} ${unit} ago`),
+  days: (n) => `${n} days`,
   justNow: 'just now',
   subagents: (n) => (n === 1 ? '1 subagent' : `${n} subagents`),
-  restingMore: (n) => `${n} more at rest`,
+  restingMore: (n, newlyDone) => `${n} ended or at rest${newlyDone > 0 ? ` · ${newlyDone} newly done` : ''}`,
   decisionsTitle: (n) => (n === 1 ? 'The last decision' : `The last ${n} decisions`),
   details: {
     folder: 'Folder',
@@ -401,7 +416,7 @@ const en: Texts = {
     answered: 'Answered',
     'answer-unconfirmed': 'Not confirmed',
   },
-  restingHide: (n) => (n === 1 ? 'Hide the one at rest' : `Hide the ${n} at rest`),
+  restingHide: 'Hide those ended or at rest',
   providers: { claude: 'Claude', codex: 'Codex' },
   codexCli: 'Codex CLI',
   now: 'now',
@@ -427,7 +442,6 @@ const en: Texts = {
   opening: { claude: 'Opening in Claude …', codex: 'Opening in Codex …', browser: 'Opening in the browser …' },
   command: 'Command',
   file: 'File',
-  change: 'Change',
   changes: (n) => (n === 1 ? '1 change' : `${n} changes`),
   before: 'Before',
   after: 'After',
@@ -435,7 +449,6 @@ const en: Texts = {
   replaceAll: 'replaces every occurrence',
   server: 'Server',
   tool: 'Tool',
-  parameters: 'Parameters',
   moreParameters: 'More parameters',
   hiddenCharacters: 'Contains hidden characters, written out here as ‹U+…›',
   readOn: 'Goes on below. Read to the end to allow.',
@@ -475,6 +488,9 @@ const en: Texts = {
   issues: { problem: 'GitHub: issues not readable', fix: 'The token needs "Issues: Read" as well. More in `hub.log`.' },
 };
 
+/** "seit 3 Tagen", not "seit 3 Tage". */
+const dative = (time: string) => time.replace(/Tage$/, 'Tagen');
+
 const de: Texts = {
   queueTitle: 'Wartet auf dich',
   agentsTitle: 'Agenten',
@@ -495,8 +511,21 @@ const de: Texts = {
     input: 'Braucht eine Eingabe',
     permission: 'Freigabe',
   },
-  since: (d) => `seit ${d}`,
-  pullsTitle: 'Offene Pull Requests',
+  newlyDone: 'Neu fertig',
+  agentsSummary: ({ waiting, newlyDone, working }) =>
+    [
+      waiting > 0 && (waiting === 1 ? '1 wartet' : `${waiting} warten`),
+      newlyDone > 0 && `${newlyDone} neu fertig`,
+      working > 0 && (working === 1 ? '1 arbeitet' : `${working} arbeiten`),
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  waitingSummary: (n, longest) => (longest === null ? `${n}` : n === 1 ? `1 · seit ${dative(longest)}` : `${n} · am längsten seit ${dative(longest)}`),
+  since: (d) => `seit ${dative(d)}`,
+  pullsTitle: 'Pull Requests',
+  pullsMore: (n) => (n === 1 ? '1 Pull Request' : `${n} Pull Requests`),
+  failed: (n) => `${n} fehlgeschlagen`,
+  projects: (n) => (n === 1 ? '1 Projekt' : `${n} Projekte`),
   draft: 'Entwurf',
   conflict: 'Konflikt',
   updates: (n) => `${n} Abhängigkeits-Updates`,
@@ -541,7 +570,8 @@ const de: Texts = {
   },
   monitorsTitle: 'Überwachung',
   monitorStatus: { down: 'Ausgefallen', pending: 'Prüft erneut' },
-  monitorsUp: (n) => `${n} in Ordnung`,
+  monitorsFailing: (n) => `${n} gestört`,
+  monitorsUp: (n, failing) => (failing > 0 ? `${n} weitere in Ordnung` : `${n} in Ordnung`),
   monitorsMaintenance: (n) => `${n} in Wartung`,
   monitorsNone: 'Noch keine Monitore gemeldet.',
   uptimeKuma: {
@@ -558,7 +588,7 @@ const de: Texts = {
       unexpected: 'Prüfe die Adresse und setze sie neu: `stellwerk kuma key --url ADRESSE`.',
     },
   },
-  planTitle: (provider) => `Abo-Nutzung ${provider}`,
+  plansTitle: 'Abo-Nutzung',
   planWindow: (m) =>
     m === 10_080 ? 'Woche' : m % 1440 === 0 ? (m === 1440 ? 'Tag' : `${m / 1440} Tage`) : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`,
   resets: (at) => `bis ${at}`,
@@ -579,7 +609,6 @@ const de: Texts = {
     answered: 'Beantwortet',
     'answer-unconfirmed': 'Nicht bestätigt, sieh in der App nach',
   },
-  hubConnected: 'Hub verbunden',
   hubDisconnected: 'Hub getrennt, verbinde neu',
   hubDisconnectedFix: 'Kommt er nicht zurück, starte die Aufgabe „Stellwerk hub“ und lade die Anzeige neu.',
   rejected: {
@@ -606,12 +635,11 @@ const de: Texts = {
   },
   notSignedIn: 'Anzeige nicht angemeldet',
   notSignedInFix: 'Öffne sie über ihre Startdatei, `display.html` in `%LOCALAPPDATA%\\stellwerk`, oder starte die Aufgabe „Stellwerk display“ neu.',
-  lastEvent: (ago) => `letztes Ereignis ${ago}`,
-  noEvent: 'noch kein Ereignis',
-  ago: (n, unit) => `vor ${n} ${unit}`,
+  ago: (n, unit) => (unit === 'd' ? `vor ${n} Tagen` : `vor ${n} ${unit}`),
+  days: (n) => `${n} Tage`,
   justNow: 'gerade eben',
   subagents: (n) => (n === 1 ? '1 Subagent' : `${n} Subagenten`),
-  restingMore: (n) => (n === 1 ? '1 weitere ruht' : `${n} weitere ruhen`),
+  restingMore: (n, newlyDone) => `${n} beendet oder in Ruhe${newlyDone > 0 ? ` · ${newlyDone} neu fertig` : ''}`,
   decisionsTitle: (n) => (n === 1 ? 'Die letzte Entscheidung' : `Die letzten ${n} Entscheidungen`),
   details: {
     folder: 'Ordner',
@@ -654,7 +682,7 @@ const de: Texts = {
     answered: 'Beantwortet',
     'answer-unconfirmed': 'Nicht bestätigt',
   },
-  restingHide: (n) => (n === 1 ? 'Ruhende ausblenden' : `${n} ruhende ausblenden`),
+  restingHide: 'Beendete und ruhende ausblenden',
   providers: { claude: 'Claude', codex: 'Codex' },
   codexCli: 'Codex CLI',
   now: 'jetzt',
@@ -680,7 +708,6 @@ const de: Texts = {
   opening: { claude: 'Öffnet in Claude …', codex: 'Öffnet in Codex …', browser: 'Öffnet im Browser …' },
   command: 'Befehl',
   file: 'Datei',
-  change: 'Änderung',
   changes: (n) => (n === 1 ? '1 Änderung' : `${n} Änderungen`),
   before: 'Vorher',
   after: 'Nachher',
@@ -688,7 +715,6 @@ const de: Texts = {
   replaceAll: 'ersetzt jedes Vorkommen',
   server: 'Server',
   tool: 'Werkzeug',
-  parameters: 'Parameter',
   moreParameters: 'Weitere Parameter',
   hiddenCharacters: 'Enthält versteckte Zeichen, hier ausgeschrieben als ‹U+…›',
   readOn: 'Geht unten weiter. Zum Erlauben bis zum Ende lesen.',

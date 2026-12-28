@@ -215,7 +215,6 @@ describe('The display', () => {
   test('names the window and when it starts again: the time within a day, else the weekday', () => {
     assert.deepEqual([300, 10_080, 1440, 2880, 30].map(texts.planWindow), ['5 h', 'Woche', 'Tag', '2 Tage', '30 min']);
     assert.deepEqual([300, 10_080].map(en.planWindow), ['5 h', 'Week']);
-    assert.equal(texts.planTitle('Codex'), 'Abo-Nutzung Codex');
     const now = new Date(2026, 9, 18, 5, 0).getTime();
     assert.equal(resetText(new Date(2026, 9, 18, 7, 41).getTime(), now, texts), 'bis 07:41');
     assert.equal(resetText(new Date(2026, 9, 22, 7, 41).getTime(), now, texts), 'bis Do');
