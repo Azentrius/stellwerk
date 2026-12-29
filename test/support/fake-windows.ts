@@ -104,6 +104,11 @@ Object.defineProperty(process, 'platform', { value: 'win32' });
 // Never the machine's Program Files, where LibreHardwareMonitor may really be set up. Windows gives every
 // process its own ProgramFiles, so a test cannot pass another one in; it is set here, inside the process.
 process.env.ProgramFiles = path.join(path.dirname(fake.calls), 'Program Files');
+// Edge is there on every machine the tests run on: an empty file, never the real one.
+delete process.env['ProgramFiles(x86)'];
+const edgeDir = path.join(process.env.ProgramFiles, 'Microsoft', 'Edge', 'Application');
+fs.mkdirSync(edgeDir, { recursive: true });
+fs.writeFileSync(path.join(edgeDir, 'msedge.exe'), '');
 const childProcess = cp as unknown as Record<string, unknown>;
 
 // The hub: a socket on a free port, which the configuration names.
