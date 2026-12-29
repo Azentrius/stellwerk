@@ -47,6 +47,13 @@ export function releaseFiles(files: ZipFile[], version: string): Array<{ path: s
   });
 }
 
+/** npm as it comes with the Node.js at `node`: next to it on Windows, in lib elsewhere; null when it is in neither. */
+export function npmOf(node: string, exists: (file: string) => boolean): string | null {
+  const dir = path.dirname(node);
+  const npm = path.join('node_modules', 'npm', 'bin', 'npm-cli.js');
+  return [path.join(dir, npm), path.join(dir, '..', 'lib', npm)].find(exists) ?? null;
+}
+
 /** Where a release is unpacked: its own folder, named like the archive's. */
 export function releaseDir(releasesDir: string, version: string): string {
   return path.join(releasesDir, `stellwerk-${version}`);

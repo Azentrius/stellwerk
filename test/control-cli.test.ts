@@ -67,6 +67,7 @@ async function control(
           APPDATA: roaming,
           LOCALAPPDATA: path.join(dir, 'local'),
           USERPROFILE: path.join(dir, 'home'),
+          HOME: path.join(dir, 'home'),
           CODEX_HOME: path.join(dir, 'codex'),
           STELLWERK_FAKE_WINDOWS: JSON.stringify(fake),
         },

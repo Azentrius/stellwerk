@@ -825,10 +825,10 @@ describe('Codex', () => {
     const { codexRoot, transcript } = codexRollout('user');
     const { port } = await startTestHub({ codexHoldMs: 30_000, context: { root: path.join(codexRoot, 'none'), codexRoot, intervalMs: 20 } });
     const screen = await display(port);
-    // The Codex app names transcripts with the long-path prefix.
+    // On Windows the Codex app names transcripts with the long-path prefix.
     const pending = codexHook(port, {
       hook_event_name: 'PermissionRequest',
-      transcript_path: `\\\\?\\${transcript}`,
+      transcript_path: process.platform === 'win32' ? `\\\\?\\${transcript}` : transcript,
       turn_id: 't1',
       tool_name: 'Bash',
       tool_input: { command: 'git fetch', description: 'Fetch the latest state' },

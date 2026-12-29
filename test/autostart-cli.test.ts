@@ -26,7 +26,14 @@ async function uninstall(tasks: Record<string, string>, faults?: Record<string, 
     const fake: FakeWindows = { screens: [], tasks, faults, hub: { running: false }, calls: path.join(dir, 'calls.jsonl') };
     fs.writeFileSync(fake.calls, '');
     const child = spawn(process.execPath, ['--import', FAKE, CLI, 'autostart', 'uninstall', '--yes'], {
-      env: { ...process.env, APPDATA: path.join(dir, 'roaming'), LOCALAPPDATA: path.join(dir, 'local'), STELLWERK_FAKE_WINDOWS: JSON.stringify(fake) },
+      env: {
+        ...process.env,
+        APPDATA: path.join(dir, 'roaming'),
+        LOCALAPPDATA: path.join(dir, 'local'),
+        USERPROFILE: path.join(dir, 'home'),
+        HOME: path.join(dir, 'home'),
+        STELLWERK_FAKE_WINDOWS: JSON.stringify(fake),
+      },
     });
     let output = '';
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => (output += chunk));

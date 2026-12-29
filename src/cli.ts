@@ -35,7 +35,7 @@ import {
   withoutStellwerkCodexHooks,
   writeForwarder,
 } from './setup/codex-settings.ts';
-import { checkRelease, isInside, previousReleases, releaseDir, releaseFiles, releaseVersion } from './setup/update.ts';
+import { checkRelease, isInside, npmOf, previousReleases, releaseDir, releaseFiles, releaseVersion } from './setup/update.ts';
 import { displayKey, displayStartPage, hookToken, startHub } from './hub/hub.ts';
 import {
   DISPLAY_TASK,
@@ -829,8 +829,8 @@ async function update(zipFile: string | undefined, yes: boolean, screenOption: s
   const target = releaseDir(paths.releasesDir, version);
   if (fs.existsSync(target)) throw new Error(`${target} is there already; remove it first to set it up again.`);
   const files = releaseFiles(unzip(zip), version);
-  const npmCli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  if (!fs.existsSync(npmCli)) throw new Error(`npm is not next to Node.js (${npmCli}).`);
+  const npmCli = npmOf(process.execPath, fs.existsSync);
+  if (npmCli === null) throw new Error(`There is no npm with this Node.js (${process.execPath}).`);
   // The screen before anything changes, so the new version's setup neither fails late nor moves the display.
   // Only a display task Task Scheduler says is not there counts as a first setup; one it cannot read stops.
   const screens = listScreens();

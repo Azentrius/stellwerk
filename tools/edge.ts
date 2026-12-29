@@ -5,6 +5,7 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import type { Socket } from 'node:net';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 
@@ -59,8 +60,12 @@ export async function openEdge(profile: string): Promise<Edge> {
   if (!EDGE) throw new Error('Edge is not installed.');
   const language = LANG ? [`--lang=${LANG}`, `--accept-lang=${LANG}`] : [];
   const edge = spawn(EDGE, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', ...language, 'about:blank'], {
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
+  // What Edge says is only shown when it does not start; it does not keep a check from ending.
+  let said = '';
+  edge.stderr.setEncoding('utf8').on('data', (chunk: string) => (said = (said + chunk).slice(-4000)));
+  (edge.stderr as Socket).unref();
   try {
     const portFile = path.join(profile, 'DevToolsActivePort');
     const debugPort = await until('Edge opens its debugging port', async () => fs.existsSync(portFile) && fs.readFileSync(portFile, 'utf8').split('\n')[0]);
@@ -110,8 +115,9 @@ export async function openEdge(profile: string): Promise<Edge> {
     };
     return { send, evaluate, call, close };
   } catch (error) {
+    const state = edge.exitCode ?? edge.signalCode;
     edge.kill();
-    throw error;
+    throw new Error(`${(error as Error).message}\nEdge ${state === null ? 'still ran' : `had ended (${state})`}. Its last messages:\n${said.trim() || 'none'}`, { cause: error });
   }
 }
 
