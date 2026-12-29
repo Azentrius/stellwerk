@@ -26,7 +26,7 @@ export class AuditLog {
 
   constructor(file: string) {
     this.file = file;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   }
 
   write(record: AuditRecord): void {

@@ -11,8 +11,8 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { CODEX_HOOK_PATH, CODEX_PERMISSION_TIMEOUT_S, defaultPaths, loadConfig } from '../src/config.ts';
-import { ANSWER_MARGIN_MS, STATUS_TIMEOUT_MS, forwardEvent, forwarderSettings, timeoutFor } from '../src/codex/hook.ts';
+import { CODEX_HOOK_PATH, CODEX_PERMISSION_TIMEOUT_S, defaultPaths, loadConfig, stellwerkFolders } from '../src/config.ts';
+import { ANSWER_MARGIN_MS, STATUS_TIMEOUT_MS, forwardEvent, forwarderFolders, forwarderSettings, timeoutFor } from '../src/codex/hook.ts';
 import { hookToken } from '../src/hub/hub.ts';
 import { readToken } from '../src/token.ts';
 import { parseCodexInput } from '../src/hub/codex-input.ts';
@@ -217,11 +217,18 @@ describe('the forwarder', () => {
     assert.ok(30 * 1000 + ANSWER_MARGIN_MS < CODEX_PERMISSION_TIMEOUT_S * 1000, 'the forwarder ends before Codex gives up');
   });
 
-  /** A folder for %APPDATA% and one for %LOCALAPPDATA%, with a token and maybe a config.json. */
+  /** A home folder and what names the folders in it on each system, with a token and maybe a config.json. */
   function machine(token: string | null, config: string | null) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-forwarder-'));
-    const env = { APPDATA: path.join(dir, 'roaming'), LOCALAPPDATA: path.join(dir, 'local') };
-    const paths = defaultPaths(env);
+    const env = {
+      HOME: dir,
+      USERPROFILE: dir,
+      APPDATA: path.join(dir, 'roaming'),
+      LOCALAPPDATA: path.join(dir, 'local'),
+      XDG_CONFIG_HOME: path.join(dir, 'config'),
+      XDG_STATE_HOME: path.join(dir, 'state'),
+    };
+    const paths = defaultPaths(env, dir);
     for (const file of [paths.tokenFile, paths.configFile]) fs.mkdirSync(path.dirname(file), { recursive: true });
     if (token !== null) fs.writeFileSync(paths.tokenFile, `${token}\n`);
     if (config !== null) fs.writeFileSync(paths.configFile, config);
@@ -229,24 +236,35 @@ describe('the forwarder', () => {
   }
   const TOKEN = 'ab'.repeat(32);
 
+  test('looks for them where the hub keeps them, on every system', () => {
+    const home = path.resolve('/home/u');
+    const set = { APPDATA: path.resolve('/a'), LOCALAPPDATA: path.resolve('/l'), XDG_CONFIG_HOME: path.resolve('/c'), XDG_STATE_HOME: path.resolve('/s') };
+    const empty = { APPDATA: '', LOCALAPPDATA: '', XDG_CONFIG_HOME: '', XDG_STATE_HOME: '' };
+    for (const platform of ['win32', 'darwin', 'linux', 'freebsd'] as const) {
+      for (const env of [{}, set, empty, { ...set, XDG_CONFIG_HOME: 'relative', XDG_STATE_HOME: './relative' }]) {
+        assert.deepEqual(forwarderFolders(env, home, platform), stellwerkFolders(env, home, platform), `${platform} ${JSON.stringify(env)}`);
+      }
+    }
+  });
+
   test('reads the token, the port and the hold time as the hub does', () => {
     const configs = [null, '', '{}', '\uFEFF{"port": 5000}', '{"codexHoldSeconds": 10}', '{"port": 1024, "codexHoldSeconds": 35, "sound": true}', '{"port": 65535}'];
     for (const config of configs) {
       const m = machine(TOKEN, config);
       const { port, codexHoldSeconds } = loadConfig(m.paths.configFile);
-      assert.deepEqual(forwarderSettings(m.env), { token: hookToken(readToken(m.paths.tokenFile)!), port, holdSeconds: codexHoldSeconds }, String(config));
+      assert.deepEqual(forwarderSettings(m.env, m.dir), { token: hookToken(readToken(m.paths.tokenFile)!), port, holdSeconds: codexHoldSeconds }, String(config));
       m.remove();
     }
     // What the hub would not start with is no setting here either.
     for (const config of ['{', 'null', '{"port": 80}', '{"port": 65536}', '{"port": "4780"}', '{"port": 4780.5}', '{"codexHoldSeconds": 9}', '{"codexHoldSeconds": 36}']) {
       const m = machine(TOKEN, config);
       assert.throws(() => loadConfig(m.paths.configFile), config);
-      assert.throws(() => forwarderSettings(m.env), config);
+      assert.throws(() => forwarderSettings(m.env, m.dir), config);
       m.remove();
     }
     for (const token of [null, '', 'AB'.repeat(32), 'ab'.repeat(31)]) {
       const m = machine(token, null);
-      assert.equal(forwarderSettings(m.env), null, String(token));
+      assert.equal(forwarderSettings(m.env, m.dir), null, String(token));
       m.remove();
     }
   });

@@ -63,6 +63,25 @@ export function forwardEvent(input: string, options: { port: number; token: stri
   });
 }
 
+/** As stellwerkFolders in config.ts: where each system keeps the configuration and what the hub writes. */
+export function forwarderFolders(env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform): { config: string; data: string } {
+  if (platform === 'win32') {
+    return {
+      config: path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'stellwerk'),
+      data: path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'stellwerk'),
+    };
+  }
+  if (platform === 'darwin') {
+    const both = path.join(home, 'Library', 'Application Support', 'stellwerk');
+    return { config: both, data: both };
+  }
+  const absolute = (value: string | undefined, otherwise: string) => (value && path.isAbsolute(value) ? value : otherwise);
+  return {
+    config: path.join(absolute(env.XDG_CONFIG_HOME, path.join(home, '.config')), 'stellwerk'),
+    data: path.join(absolute(env.XDG_STATE_HOME, path.join(home, '.local', 'state')), 'stellwerk'),
+  };
+}
+
 /** How long to wait for the hub: the hold time for a permission request, else briefly. */
 export function timeoutFor(input: string, holdSeconds: number): number {
   return /"hook_event_name"\s*:\s*"PermissionRequest"/.test(input) ? holdSeconds * 1000 + ANSWER_MARGIN_MS : STATUS_TIMEOUT_MS;
@@ -78,10 +97,10 @@ export interface ForwarderSettings {
  * The hook token, the port and the hold time, from the files config.ts names; null without a token. Only these
  * two values of config.json count here. One the hub would not start with throws, and there is no answer.
  */
-export function forwarderSettings(env: NodeJS.ProcessEnv = process.env): ForwarderSettings | null {
-  const home = os.homedir();
-  const tokenFile = path.join(env.LOCALAPPDATA ?? path.join(home, '.local', 'state'), 'stellwerk', 'token');
-  const configFile = path.join(env.APPDATA ?? path.join(home, '.config'), 'stellwerk', 'config.json');
+export function forwarderSettings(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): ForwarderSettings | null {
+  const { config: configDir, data: dataDir } = forwarderFolders(env, home, process.platform);
+  const tokenFile = path.join(dataDir, 'token');
+  const configFile = path.join(configDir, 'config.json');
   if (!fs.existsSync(tokenFile)) return null;
   const token = fs.readFileSync(tokenFile, 'utf8').trim();
   if (!TOKEN.test(token)) return null;

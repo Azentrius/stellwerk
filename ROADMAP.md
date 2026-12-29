@@ -9,9 +9,9 @@ until they are decided.
   tablet, no tunnel, in no stage.
 - **No automatic decisions:** a request is allowed or denied by a person, on the display or in the app.
 - **The hub runs nothing:** it answers requests and shows status. Its two exceptions: a tap on the
-  display can have it open a session in its app, a pull request or a failing monitor in the browser,
-  through the Windows shell and only as four fixed forms of links it builds itself (since 0.7.0, the
-  monitors since 0.9.0); and it runs and ends the task that runs LibreHardwareMonitor (since 0.8.0).
+  display can have it open a session in its app, a pull request, an issue or a failing monitor in the
+  browser, through the system and only as five fixed forms of links it builds itself (since 0.7.0, the
+  monitors since 0.9.0, the issues since 0.11.0); and it runs and ends the task that runs LibreHardwareMonitor (since 0.8.0).
   Stage 4 changes more and gets its own security review first.
 - **No outgoing connections** unless a stage needs one for its data source, and then only to that source.
 - **Display:** only the hub's own files, strict Content Security Policy, nothing inline, hook data as text
@@ -404,10 +404,12 @@ of its own:
 1. **A portable core.** The hooks carry a token of their own instead of taking it from an environment variable:
    done in 0.17.0, on Windows first. Settings and files in each system's usual place
    (`~/Library/Application Support/stellwerk` on macOS, `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` on
-   Linux). Files only the user may read get mode 600 in a folder with mode 700, set by Node itself, so the
-   hub needs no `icacls` there. Links open with `open` (macOS) and `xdg-open` (Linux), the link as the
-   only argument and no shell, in the same four forms. The `test` workflow runs on Windows, macOS and
-   Linux: done. A merge does not wait for macOS until Stellwerk can be set up there; then it does.
+   Linux): done. All files get mode 600 in a folder with mode 700, set by Node itself, so the hub needs no
+   `icacls` there; it closes what was open and does not start when it cannot: done. Links open with `open`
+   (macOS) and `xdg-open` (Linux), the link as the only argument and no shell, in the same five forms: done.
+   A closed terminal ends the hub in order: done. What is left is the command line (`hooks install`,
+   `codex install` and `status` there), the texts and the README. The `test` workflow runs on Windows, macOS
+   and Linux: done. A merge does not wait for macOS until Stellwerk can be set up there; then it does.
 2. **Start at logon and the display.** A LaunchAgent (macOS) and a systemd user unit (Linux) start the
    hub; the display opens in Chrome or Edge in kiosk mode with a profile of its own. Under Wayland an app
    cannot place its own window on a screen, so the README says how to put it there. `setup`, `status`,

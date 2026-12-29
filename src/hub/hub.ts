@@ -43,7 +43,7 @@ import { GitHubWatcher, newerRelease } from './github.ts';
 import { HardwareWatcher, type HardwareTask } from './hardware.ts';
 import { UptimeKumaWatcher } from './kuma.ts';
 import { isOther, parseHookInput, type HookEvent, type PermissionRequestEvent } from './hook-input.ts';
-import { APP_SESSION, isOpenableLink, issueLink, monitorLink, openWithShell, pullLink, sessionLink } from './links.ts';
+import { APP_SESSION, isOpenableLink, issueLink, monitorLink, openWithSystem, pullLink, sessionLink } from './links.ts';
 import { PlanBook, claudePlanOfHook, claudeWindowOfHook } from './plans.ts';
 import { QUESTION_TOOL, answersOf, questionsOf } from './questions.ts';
 import { SessionFile } from './sessions.ts';
@@ -140,7 +140,7 @@ export interface HubOptions {
   /** Debug: status hooks are never answered, as if the hub hung. */
   simulateHang?: boolean;
   /**
-   * Opens a link the hub built (links.ts) with the program registered for it; by default the Windows shell.
+   * Opens a link the hub built (links.ts) with the program registered for it; by default through the system.
    * Tests and the demo record instead.
    */
   open?: (link: string) => void;
@@ -755,7 +755,7 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     if (lastOpened !== null && now() - lastOpened < OPEN_EVERY_MS) return { type: 'open-result', ok: false, reason: 'busy' };
     lastOpened = now();
     try {
-      (options.open ?? ((l: string) => openWithShell(l, log)))(link);
+      (options.open ?? ((l: string) => openWithSystem(l, log)))(link);
     } catch (err) {
       log(`Could not open ${link}: ${(err as Error).message}`);
       return { type: 'open-result', ok: false, reason: 'failed' };

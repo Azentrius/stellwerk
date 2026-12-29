@@ -68,7 +68,7 @@ reachable only from the machine it runs on and only by the display it serves:
   read, and which some people keep in a repository; whoever has it can report
   made-up sessions and requests or end a card on the display (the app then asks
   as always), but allow nothing. The token file is readable by the current
-  Windows user only, and neither is ever logged. Up to 0.16.0 the hooks carried
+  user only, and neither is ever logged. Up to 0.16.0 the hooks carried
   the secret itself, in the environment of every program you start; the hub
   still takes that until `stellwerk hooks install` ran once more;
 - the display signs in before it gets anything: a start file readable by
@@ -98,15 +98,22 @@ reachable only from the machine it runs on and only by the display it serves:
   and `/End` and fixed arguments, no shell, so that LibreHardwareMonitor runs
   while the hub runs; that task was registered by an administrator and starts
   only the program in its own folder in Program Files;
+- on macOS and Linux, where Stellwerk cannot be set up yet, its folders have
+  mode 700 and its files 600: the hub sees to it before it reads anything, also
+  for what was there before, and does not start when it cannot (another user's
+  file, a link in the place of the token, a disk without permissions);
 - the hub starts no programs but one: on a tap on the display it hands a link
-  to the Windows shell (`explorer.exe` with the link as its only argument, no
-  shell), which opens it with the program registered for it. The display only
-  names a session or a pull request; the hub builds the link itself from what
-  it shows and opens only four forms, checked whole:
+  to the system (`explorer.exe`, on macOS `/usr/bin/open`, on Linux
+  `/usr/bin/xdg-open`, with the link as its only argument and no shell in
+  between), which opens it with the program registered for it. The display only
+  names a session, a pull request, an issue or a monitor; the hub builds the
+  link itself from what it shows and opens only five forms, checked whole, none
+  of which can hold a character that means something to a shell:
   `claude://claude.ai/epitaxy/local_…` (the desktop app's own id of a
   session, which its hooks send in a header), `codex://threads/<UUID>` (a chat
-  of the Codex app) and `https://github.com/<owner>/<repo>/pull/<n>` (a pull
-  request of the watched owner that it lists) and
+  of the Codex app), `https://github.com/<owner>/<repo>/pull/<n>` (a pull
+  request of the watched owner that it lists),
+  `https://github.com/<owner>/<repo>/issues/<n>` (an issue it lists) and
   `<uptimeKumaUrl>/dashboard/<id>` (a failing monitor it shows, at the address
   set up), at most one a second. Only the
   setup commands run `icacls`, `powershell`, `netsh` and `schtasks`, with
@@ -217,7 +224,7 @@ Reports are particularly welcome for:
 - the forwarder printing anything but the hub's answer, sending the token
   elsewhere, or making Codex wait beyond its hook timeout; `stellwerk codex
   install` or `uninstall` changing more of Codex' hooks than Stellwerk's own,
-- the hub opening anything else than those four forms of links, a link the
+- the hub opening anything else than those five forms of links, a link the
   display wrote, or a session or pull request it does not show; or the
   desktop app's id of a session reaching the display,
 - `stellwerk update` setting up a zip that does not match the `SHA256SUMS`
