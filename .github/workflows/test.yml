@@ -57,6 +57,28 @@ jobs:
       - name: Display sign-in in a real Edge (another local service gets nothing to decide with)
         if: success() || failure()
         run: node tools/check-browser.ts
+      - name: How Edge starts here (only to find out, goes again)
+        if: runner.os == 'Linux' && failure()
+        timeout-minutes: 4
+        run: |
+          env | grep -E '^(DBUS|XDG|DISPLAY)' || true
+          try() {
+            local name=$1 bin=$2; shift 2
+            local dir; dir=$(mktemp -d)
+            "$bin" --headless=new --user-data-dir="$dir" --remote-debugging-port=0 --no-first-run "$@" about:blank 2> "$dir.err" &
+            local pid=$! s=0
+            while [ ! -s "$dir/DevToolsActivePort" ] && [ $s -lt 25 ]; do sleep 1; s=$((s+1)); done
+            echo "== $name: $([ -s "$dir/DevToolsActivePort" ] && echo "ready after $s s" || echo "not ready after $s s")"
+            head -c 700 "$dir.err"; echo
+            kill $pid 2>/dev/null; pkill -f "$dir" || true
+          }
+          E=/usr/bin/microsoft-edge
+          try 'as the check does' $E
+          try 'the program itself' /opt/microsoft/msedge/msedge
+          try 'password-store=basic' $E --password-store=basic
+          try 'disable-gpu' $E --disable-gpu
+          try 'disable-dev-shm-usage' $E --disable-dev-shm-usage
+          DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null try 'no session bus' $E
 
   # Windows, where Stellwerk runs today: paths, the token file's permissions, the hub on 127.0.0.1, every check
   # of the display and the package.

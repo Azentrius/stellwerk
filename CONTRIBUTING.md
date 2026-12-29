@@ -12,8 +12,8 @@ cd stellwerk
 npm ci
 ```
 
-- Stellwerk runs on **Windows 10 or 11** with **Node.js 24**, and so do its tests and CI. The browser
-  checks need **Microsoft Edge**.
+- Stellwerk runs on **Windows 10 or 11** with **Node.js 24**. The unit tests also run on macOS and Linux,
+  where Stellwerk itself cannot be set up yet. The browser checks need **Microsoft Edge**.
 - Node.js runs the TypeScript sources directly (type stripping), so the tests need no build. Imports use
   `.ts` extensions, and only erasable syntax is allowed: no enums, no namespaces, no parameter
   properties.
@@ -36,13 +36,14 @@ npm run demo                   # the display with made-up sessions: http://127.0
 ```
 
 The tests and checks start isolated hubs with made-up tokens in temporary folders; nothing goes online,
-and your own token, settings and audit log stay untouched. `stellwerk update` runs for real against a
-made-up Windows that records every program instead of running it; only `test/windows.test.ts` reads the
-real Task Scheduler, and changes nothing. The checks in Edge take the system's language. When texts or
-places changed, run them in the other one too (`$env:STELLWERK_CHECK_LANG = 'en'` or `'de'`): the texts
-differ in width. The `test` workflow runs all of this on Windows, in English, on every push and pull
+and your own token, settings and audit log stay untouched. The command line runs for real, with a home
+folder of its own, against a made-up Windows that records every program instead of running it; only
+`test/windows.test.ts` reads the real Task Scheduler, and changes nothing. The checks in Edge take the
+system's language. When texts or places changed, run them in the other one too
+(`$env:STELLWERK_CHECK_LANG = 'en'` or `'de'`): the texts differ in width. The `test` workflow runs all of this on Windows, in English, on every push and pull
 request, together with `npm audit`, the changelog section for the version and the package installed as a
-user would; its job `test` has to be green before a merge.
+user would. On macOS and Linux it runs the unit tests and the display's sign-in. Its job `test` is green
+only when all three systems are, and has to be before a merge.
 
 ## How Stellwerk is built
 
