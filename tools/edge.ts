@@ -68,7 +68,7 @@ export async function openEdge(profile: string): Promise<Edge> {
   (edge.stderr as Socket).unref();
   try {
     const portFile = path.join(profile, 'DevToolsActivePort');
-    // The first start on a machine that never ran Edge can take long.
+    // The first start on a machine that never ran Edge took more than 15 s on a Linux runner.
     const debugPort = await until('Edge opens its debugging port', async () => fs.existsSync(portFile) && fs.readFileSync(portFile, 'utf8').split('\n')[0], 60_000);
     const target = await until('Edge lists its tab', async () => {
       const list = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
