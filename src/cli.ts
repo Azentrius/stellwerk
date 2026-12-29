@@ -37,6 +37,7 @@ import {
 } from './setup/codex-settings.ts';
 import { checkRelease, isInside, npmOf, previousReleases, releaseDir, releaseFiles, releaseVersion } from './setup/update.ts';
 import { displayKey, displayStartPage, hookToken, startHub } from './hub/hub.ts';
+import { protectFiles } from './private-files.ts';
 import {
   DISPLAY_TASK,
   HUB_TASK,
@@ -264,6 +265,13 @@ async function serve(
 ): Promise<void> {
   if (logFile) logToFile(logFile);
   const paths = defaultPaths();
+  let wereOpen: string[];
+  try {
+    wereOpen = protectFiles(paths);
+  } catch (err) {
+    throw new Error(`Stellwerk starts only when its files are yours alone. ${(err as Error).message}`);
+  }
+  if (wereOpen.length > 0) console.log(`Other users of this computer could open these until now: ${wereOpen.join(', ')}. Now only you can.`);
   const config = loadConfig(paths.configFile);
   const { token, created } = ensureToken(paths.tokenFile);
   const rawLog = debugRaw || config.debugRawLog;
@@ -358,11 +366,17 @@ async function serve(
   if (calendars.length > 0) {
     console.log(`Calendars ${calendars.map((c) => `"${c.name}"`).join(', ')} from their links, every ${config.calendarIntervalSeconds} s.`);
   }
-  console.log('Ctrl+C stops the hub.\n');
 
-  const stop = () => void hub.close().then(() => process.exit(0));
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    void hub.close().then(() => process.exit(0));
+  };
+  // SIGHUP: the terminal it runs in was closed. What is held goes back to the apps then as well.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, stop);
+  // Only now is it true: a signal before would have ended the hub hard.
+  console.log('Ctrl+C stops the hub.\n');
   if (exitWithParent) watchParent(stop);
 }
 
@@ -766,7 +780,7 @@ async function readSecret(prompt: string): Promise<string> {
 
 /** Copies everything the hub prints into a file as well, for the hub started at logon without a window. */
 function logToFile(file: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   try {
     if (fs.statSync(file).size > MAX_HUB_LOG_BYTES) fs.renameSync(file, `${file}.1`);
   } catch {

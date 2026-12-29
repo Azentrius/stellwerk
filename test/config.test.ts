@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { defaultPaths, deleteRawLog, loadConfig, nightOf, setConfigValue } from '../src/config.ts';
+import { defaultPaths, deleteRawLog, loadConfig, nightOf, setConfigValue, stellwerkFolders } from '../src/config.ts';
 import {
   ensureToken,
   isGitHubToken,
@@ -199,8 +199,9 @@ test('typos and broken JSON are reported, not ignored', () => {
   assert.throws(() => loadConfig(file), /not valid JSON/);
 });
 
-test('the files live under APPDATA and LOCALAPPDATA', () => {
-  const paths = defaultPaths({ APPDATA: 'C:\\Users\\u\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' });
+test('on Windows the files live under APPDATA and LOCALAPPDATA', () => {
+  const home = 'C:\\Users\\u';
+  const paths = defaultPaths({ APPDATA: 'C:\\Users\\u\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' }, home, 'win32');
   assert.equal(paths.configFile, path.join('C:\\Users\\u\\AppData\\Roaming', 'stellwerk', 'config.json'));
   assert.equal(paths.auditFile, path.join('C:\\Users\\u\\AppData\\Local', 'stellwerk', 'audit.jsonl'));
   assert.equal(paths.tokenFile, path.join('C:\\Users\\u\\AppData\\Local', 'stellwerk', 'token'));
@@ -210,6 +211,31 @@ test('the files live under APPDATA and LOCALAPPDATA', () => {
   assert.equal(paths.displayStartFile, path.join('C:\\Users\\u\\AppData\\Local', 'stellwerk', 'display.html'));
   // Written out: another place would make Codex ask for its hooks again, and leave them out until then.
   assert.equal(paths.codexForwarderFile, path.join('C:\\Users\\u\\AppData\\Local', 'stellwerk', 'codex', 'hook.mjs'));
+  // Without the variables the same places, not a folder of another system.
+  for (const env of [{}, { APPDATA: '', LOCALAPPDATA: '' }]) {
+    assert.deepEqual(stellwerkFolders(env, home, 'win32'), {
+      config: path.join(home, 'AppData', 'Roaming', 'stellwerk'),
+      data: path.join(home, 'AppData', 'Local', 'stellwerk'),
+    });
+  }
+});
+
+test('on macOS they live in Application Support, on Linux where the XDG rules say; the system decides, not a variable', () => {
+  const home = path.resolve('/home/u');
+  // A variable of another system, as Wine or a copied profile may leave one, counts for nothing.
+  const stray = { APPDATA: path.resolve('/stray/roaming'), LOCALAPPDATA: path.resolve('/stray/local') };
+  const support = path.join(home, 'Library', 'Application Support', 'stellwerk');
+  assert.deepEqual(stellwerkFolders({ ...stray, XDG_CONFIG_HOME: path.resolve('/x'), XDG_STATE_HOME: path.resolve('/y') }, home, 'darwin'), { config: support, data: support });
+  const standard = { config: path.join(home, '.config', 'stellwerk'), data: path.join(home, '.local', 'state', 'stellwerk') };
+  assert.deepEqual(stellwerkFolders(stray, home, 'linux'), standard);
+  assert.deepEqual(stellwerkFolders({ XDG_CONFIG_HOME: '', XDG_STATE_HOME: 'state' }, home, 'linux'), standard, 'empty or relative: ignored');
+  assert.deepEqual(stellwerkFolders({ XDG_CONFIG_HOME: path.resolve('/x'), XDG_STATE_HOME: path.resolve('/y') }, home, 'linux'), {
+    config: path.join(path.resolve('/x'), 'stellwerk'),
+    data: path.join(path.resolve('/y'), 'stellwerk'),
+  });
+  // In one folder on macOS: no two files may have the same name.
+  const files = Object.values(defaultPaths({}, home, 'darwin'));
+  assert.equal(new Set(files).size, files.length);
 });
 
 test('the hardware monitor lives in Program Files, where only administrators can change it', () => {

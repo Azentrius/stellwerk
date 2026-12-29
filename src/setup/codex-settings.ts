@@ -130,7 +130,7 @@ export function forwarderState(file: string, source: string): 'same' | 'other' |
 /** Copies the forwarder to its place, whole or not at all: Codex may run it at any moment. */
 export function writeForwarder(file: string, source: string): void {
   const fresh = `${file}.new`;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   try {
     fs.writeFileSync(fresh, fs.readFileSync(source));
     fs.renameSync(fresh, file);

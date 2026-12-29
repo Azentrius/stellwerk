@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { calendarSource, type CalendarSource } from './hub/calendar.ts';
+import { FILE_MODE, ensurePrivateFolder, makeFilePrivate } from './private-files.ts';
 
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 /**
@@ -143,9 +144,9 @@ function removeSecret(file: string): boolean {
  * current user, and only then filled.
  */
 function writeSecret(file: string, value: string, { onlyIfNew }: { onlyIfNew: boolean }): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  ensurePrivateFolder(path.dirname(file));
   const created = !fs.existsSync(file);
-  if (created || onlyIfNew) fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
+  if (created || onlyIfNew) fs.writeFileSync(file, '', { flag: 'wx', mode: FILE_MODE });
   try {
     restrictToCurrentUser(file);
   } catch (err) {
@@ -157,11 +158,14 @@ function writeSecret(file: string, value: string, { onlyIfNew }: { onlyIfNew: bo
 
 /**
  * On Windows the file would inherit the folder's permissions (SYSTEM and Administrators as well), so they
- * are replaced by a single entry for the current user. Fixed program and arguments, no shell. Elsewhere
- * the mode 0600 set when creating it is enough.
+ * are replaced by a single entry for the current user. Fixed program and arguments, no shell. Elsewhere it
+ * gets mode 600, also when it was there before with more.
  */
 function restrictToCurrentUser(file: string): void {
-  if (process.platform !== 'win32') return;
+  if (process.platform !== 'win32') {
+    makeFilePrivate(file);
+    return;
+  }
   const name = os.userInfo().username;
   const account = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${name}` : name;
   execFileSync('icacls', [file, '/inheritance:r', '/grant:r', `${account}:F`], {

@@ -70,11 +70,34 @@ export interface Paths {
   codexForwarderFile: string;
 }
 
-/** %APPDATA%\stellwerk for the configuration, %LOCALAPPDATA%\stellwerk for everything the hub writes. */
-export function defaultPaths(env: NodeJS.ProcessEnv = process.env): Paths {
-  const home = os.homedir();
-  const configDir = path.join(env.APPDATA ?? path.join(home, '.config'), 'stellwerk');
-  const dataDir = path.join(env.LOCALAPPDATA ?? path.join(home, '.local', 'state'), 'stellwerk');
+/**
+ * The folder for the configuration and the one for everything the hub writes, where each system keeps them:
+ * Windows: %APPDATA%\stellwerk and %LOCALAPPDATA%\stellwerk; macOS: ~/Library/Application Support/stellwerk
+ * for both; Linux: $XDG_CONFIG_HOME/stellwerk and $XDG_STATE_HOME/stellwerk, by default under ~/.config and
+ * ~/.local/state. The system decides, not which variables happen to be set. The forwarder of Codex runs alone
+ * and repeats this (codex/hook.ts; test/codex.test.ts compares them).
+ */
+export function stellwerkFolders(env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform): { config: string; data: string } {
+  if (platform === 'win32') {
+    return {
+      config: path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'stellwerk'),
+      data: path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'stellwerk'),
+    };
+  }
+  if (platform === 'darwin') {
+    const both = path.join(home, 'Library', 'Application Support', 'stellwerk');
+    return { config: both, data: both };
+  }
+  // The XDG Base Directory Specification: a relative path is invalid and ignored.
+  const absolute = (value: string | undefined, otherwise: string) => (value && path.isAbsolute(value) ? value : otherwise);
+  return {
+    config: path.join(absolute(env.XDG_CONFIG_HOME, path.join(home, '.config')), 'stellwerk'),
+    data: path.join(absolute(env.XDG_STATE_HOME, path.join(home, '.local', 'state')), 'stellwerk'),
+  };
+}
+
+export function defaultPaths(env: NodeJS.ProcessEnv = process.env, home = os.homedir(), platform = process.platform): Paths {
+  const { config: configDir, data: dataDir } = stellwerkFolders(env, home, platform);
   return {
     configFile: path.join(configDir, 'config.json'),
     tokenFile: path.join(dataDir, 'token'),
@@ -192,8 +215,8 @@ export function setConfigValue(file: string, key: keyof Config, value: unknown):
   const next = { ...(raw as Record<string, unknown>), [key]: value };
   const parsed = configSchema.safeParse(next);
   if (!parsed.success) throw new Error(`${file}:\n${z.prettifyError(parsed.error)}`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
 }
 
 /** Reads a JSON file, tolerating the byte order mark that Windows editors like to add. */

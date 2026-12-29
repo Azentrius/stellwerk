@@ -1,10 +1,10 @@
 // What the display may open with a tap: a session in its app (the Claude desktop app, the Codex app), and a
 // pull request, an issue or a failing monitor's page in Uptime Kuma in the default browser. The display only
 // names what to open; the hub builds the link itself from what it knows, checks it against five fixed forms and
-// hands it to the Windows shell: explorer.exe with the link as its only argument, no shell in between
-// (chosen by Stefan on 2026-10-23: the display's Edge in kiosk mode cannot hand a link to another program).
-// Besides schtasks for the hardware task (HardwareKeeper in hardware.ts), it is the one program the hub
-// starts.
+// hands it to the system: explorer.exe on Windows, open on macOS, xdg-open on Linux, with the link as the only
+// argument and no shell in between (chosen by Stefan on 2026-10-23: the display's Edge in kiosk mode cannot
+// hand a link to another program). Besides schtasks for the hardware task (HardwareKeeper in hardware.ts), it
+// is the one program the hub starts.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -71,16 +71,33 @@ function githubLink(owner: string, repo: string, kind: 'pull' | 'issues', number
   return `https://github.com/${owner}/${repo}/${kind}/${number}`;
 }
 
+/** What opens a link with the program registered for it, at its fixed place (never looked up in PATH); null for other systems. */
+export function linkOpener(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string | null {
+  if (platform === 'win32') return path.win32.join(env.SystemRoot || 'C:\\Windows', 'explorer.exe');
+  if (platform === 'darwin') return '/usr/bin/open';
+  return platform === 'linux' ? '/usr/bin/xdg-open' : null;
+}
+
 /**
- * Hands a link to the Windows shell, which opens it with the program registered for it (the app, the
- * default browser). Only the forms above; anything else throws. explorer.exe ends with 1 even when it
- * opened the link, so its end tells nothing: it is not waited for.
+ * Hands a link to the system, which opens it with the program registered for it (the app, the default
+ * browser). Only the forms above, which no shell script could read as anything but a word (xdg-open is one);
+ * anything else throws. It is not waited for: xdg-open may stay as long as the browser it started. An end with
+ * an error is logged, but not explorer.exe's, which ends with 1 even when it opened the link.
  */
-export function openWithShell(link: string, log: (line: string) => void): void {
+export function openWithSystem(
+  link: string,
+  log: (line: string) => void,
+  { platform = process.platform, env = process.env, start = spawn }: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; start?: typeof spawn } = {},
+): void {
   if (!isOpenableLink(link)) throw new Error('Not a link Stellwerk opens.');
-  if (process.platform !== 'win32') throw new Error('Opening links needs Windows.');
-  const explorer = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe');
-  const child = spawn(explorer, [link], { detached: true, stdio: 'ignore', windowsHide: true });
+  const program = linkOpener(platform, env);
+  if (program === null) throw new Error('Links open on Windows, macOS and Linux only.');
+  const child = start(program, [link], { detached: true, stdio: 'ignore', windowsHide: true });
   child.on('error', (err) => log(`Could not open ${link}: ${err.message}`));
+  if (platform !== 'win32') {
+    child.on('exit', (code) => {
+      if (code) log(`Could not open ${link}: ${program} ended with ${code}.`);
+    });
+  }
   child.unref();
 }

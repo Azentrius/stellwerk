@@ -1,10 +1,12 @@
-// What the display may open: the links the hub builds and the only forms it hands to the Windows shell.
+// What the display may open: the links the hub builds and the only forms it hands to the system.
 //
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from 'node:assert/strict';
+import type { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
-import { APP_SESSION, isOpenableLink, issueLink, monitorLink, pullLink, sessionLink } from '../src/hub/links.ts';
+import { APP_SESSION, isOpenableLink, issueLink, linkOpener, monitorLink, openWithSystem, pullLink, sessionLink } from '../src/hub/links.ts';
 
 const CODEX = '01a16862-8f6e-75f1-bd2e-ebb5eba616ff';
 const APP = 'local_a50b48e9-658d-487b-b484-a0fec652f2bf';
@@ -47,7 +49,7 @@ test('an issue opens on github.com the same way', () => {
   assert.equal(isOpenableLink('https://github.com/Azentrius/stellwerk/issues'), false);
 });
 
-test('the shell gets only these forms, whole', () => {
+test('the system gets only these forms, whole', () => {
   for (const link of [`claude://claude.ai/epitaxy/${APP}`, `codex://threads/${CODEX}`, 'https://github.com/Azentrius/stellwerk/pull/57']) {
     assert.equal(isOpenableLink(link), true, link);
   }
@@ -74,4 +76,50 @@ test("a failing monitor opens its page in Uptime Kuma, at the address set up, on
   assert.equal(isOpenableLink('http://192.0.2.10:3001/dashboard/7'), true);
   assert.equal(isOpenableLink('http://192.0.2.10:3001/dashboard/7?x=1'), false);
   assert.equal(isOpenableLink('javascript:alert(1)//dashboard/7'), false);
+});
+
+/** Stands in for spawn: records what would be started, starts nothing. */
+function recorder() {
+  const started: { program: string; args: readonly string[]; options: Record<string, unknown> }[] = [];
+  const child = Object.assign(new EventEmitter(), { unref: () => {} });
+  const start = ((program: string, args: readonly string[], options: Record<string, unknown>) => {
+    started.push({ program, args, options });
+    return child;
+  }) as unknown as typeof spawn;
+  return { started, child, start };
+}
+
+test('each system opens a link with its own program at a fixed place, the link as the only argument and no shell', () => {
+  const link = 'https://github.com/Azentrius/stellwerk/pull/57';
+  const programs = { win32: 'D:\\Windows\\explorer.exe', darwin: '/usr/bin/open', linux: '/usr/bin/xdg-open' };
+  for (const [platform, program] of Object.entries(programs) as [NodeJS.Platform, string][]) {
+    const { started, start } = recorder();
+    // PATH and BROWSER say nothing about which program is started.
+    openWithSystem(link, () => {}, { platform, env: { SystemRoot: 'D:\\Windows', PATH: '/evil', BROWSER: 'evil' }, start });
+    assert.deepEqual(started, [{ program, args: [link], options: { detached: true, stdio: 'ignore', windowsHide: true } }], platform);
+  }
+  assert.equal(linkOpener('win32', {}), 'C:\\Windows\\explorer.exe');
+  assert.equal(linkOpener('freebsd', {}), null);
+  const { started, start } = recorder();
+  assert.throws(() => openWithSystem(link, () => {}, { platform: 'freebsd', start }), /Windows, macOS and Linux only/);
+  for (const forged of [`${link};id`, `${link} --x`, '-a Calculator', '--help', 'file:///etc/passwd', `claude://claude.ai/epitaxy/${APP}$(id)`, `${link}\n`]) {
+    for (const platform of Object.keys(programs) as NodeJS.Platform[]) assert.throws(() => openWithSystem(forged, () => {}, { platform, start }), /Not a link/, forged);
+  }
+  assert.deepEqual(started, []);
+});
+
+test('a link that could not be opened is logged; explorer.exe ends with 1 also when it was', () => {
+  const link = 'https://github.com/Azentrius/stellwerk/pull/57';
+  const logged = (platform: NodeJS.Platform, event: string, value: unknown) => {
+    const lines: string[] = [];
+    const { child, start } = recorder();
+    openWithSystem(link, (line) => lines.push(line), { platform, env: {}, start });
+    child.emit(event, value);
+    return lines;
+  };
+  assert.deepEqual(logged('linux', 'exit', 3), [`Could not open ${link}: /usr/bin/xdg-open ended with 3.`]);
+  assert.deepEqual(logged('darwin', 'exit', 1), [`Could not open ${link}: /usr/bin/open ended with 1.`]);
+  assert.deepEqual(logged('linux', 'exit', 0), []);
+  assert.deepEqual(logged('win32', 'exit', 1), []);
+  assert.deepEqual(logged('linux', 'error', new Error('spawn /usr/bin/xdg-open ENOENT')), [`Could not open ${link}: spawn /usr/bin/xdg-open ENOENT`]);
 });
