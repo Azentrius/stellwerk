@@ -42,10 +42,12 @@ folder of its own, against a made-up Windows that records every program instead 
 system's language. When texts or places changed, run them in the other one too
 (`$env:STELLWERK_CHECK_LANG = 'en'` or `'de'`): the texts differ in width.
 
-The `test` workflow runs all of this on Windows, in English, on every push and pull request, together
-with `npm audit`, the changelog section for the version and the package installed as a user would. On
-macOS and Linux it runs the unit tests and the display's sign-in. Its job `test` is green only when all
-three systems are, and has to be before a merge.
+The `test` workflow runs all of this on Windows, in English, for every pull request and on `main`,
+together with `npm audit`, the changelog section for the version and the package installed as a user
+would. On macOS and Linux it runs the unit tests and the display's sign-in. Its job `test` is green only
+when Windows and Linux are, and has to be before a merge. The job `macos` does not hold up a merge while
+Stellwerk cannot be set up there, because GitHub often has no free Mac. When it is red, look why: a job
+that GitHub cancelled without a step only needs another run.
 
 ## How Stellwerk is built
 
