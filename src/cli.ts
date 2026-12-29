@@ -366,7 +366,6 @@ async function serve(
   if (calendars.length > 0) {
     console.log(`Calendars ${calendars.map((c) => `"${c.name}"`).join(', ')} from their links, every ${config.calendarIntervalSeconds} s.`);
   }
-  console.log('Ctrl+C stops the hub.\n');
 
   let stopping = false;
   const stop = () => {
@@ -376,6 +375,8 @@ async function serve(
   };
   // SIGHUP: the terminal it runs in was closed. What is held goes back to the apps then as well.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, stop);
+  // Only now is it true: a signal before would have ended the hub hard.
+  console.log('Ctrl+C stops the hub.\n');
   if (exitWithParent) watchParent(stop);
 }
 

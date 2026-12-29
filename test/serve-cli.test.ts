@@ -16,8 +16,13 @@ import { hookToken } from '../src/hub/hub.ts';
 
 const CLI = path.join(import.meta.dirname, '..', 'src', 'cli.ts');
 const TOKEN = 'cd'.repeat(32);
-/** Windows has no signal another process could send; there the test tells the hub over a channel of its own. */
-const SIGNALS = `data:text/javascript,process.on('message', (name) => process.emit(name));`;
+/**
+ * Windows has no signal another process could send; there the test tells the hub over a channel of its own, which
+ * must not keep the process running when the hub does not start.
+ */
+const SIGNALS = `data:text/javascript,process.on('message', (name) => process.emit(name)); process.channel.unref();`;
+/** A process that has not ended by then is killed, so that a mistake fails the test instead of hanging it. */
+const LONGEST_MS = 30_000;
 const posix = process.platform === 'win32' ? { skip: 'Windows keeps permissions in another way' } : {};
 const mode = (file: string) => (fs.statSync(file).mode & 0o777).toString(8);
 
@@ -29,13 +34,21 @@ const freePort = () =>
     });
   });
 
+interface Hub {
+  child: ChildProcess;
+  output: () => string;
+  ended: Promise<number | null>;
+}
+
 interface Machine {
   dir: string;
   env: NodeJS.ProcessEnv;
   paths: Paths;
   port: number;
-  /** The running hub, once its console says so; its output so far. */
-  serve(): Promise<{ child: ChildProcess; output: () => string; ended: Promise<number | null> }>;
+  /** The running hub, once its console says so (else the test fails with what it said); its output so far. */
+  serve(): Promise<Hub>;
+  /** The hub that does not start: its end and what it said. */
+  refused(): Promise<{ status: number | null; output: string }>;
 }
 
 /** A computer with a home folder of its own, where Stellwerk is configured for a free port. */
@@ -58,11 +71,16 @@ async function machine(run: (m: Machine) => Promise<void>): Promise<void> {
   fs.mkdirSync(path.dirname(paths.configFile), { recursive: true });
   fs.writeFileSync(paths.configFile, JSON.stringify({ port }));
   const children: ChildProcess[] = [];
-  const serve = async () => {
-    const child = spawn(process.execPath, ['--import', SIGNALS, CLI, 'serve'], { env, cwd: dir, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  const start = async (): Promise<Hub & { runs: boolean }> => {
+    const child =
+      process.platform === 'win32'
+        ? spawn(process.execPath, ['--import', SIGNALS, CLI, 'serve'], { env, cwd: dir, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+        : spawn(process.execPath, [CLI, 'serve'], { env, cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
     children.push(child);
     let output = '';
+    const guard = setTimeout(() => child.kill('SIGKILL'), LONGEST_MS);
     const ended = new Promise<number | null>((resolve) => child.on('close', resolve));
+    void ended.then(() => clearTimeout(guard));
     await new Promise<void>((resolve) => {
       for (const stream of [child.stdout!, child.stderr!]) {
         stream.setEncoding('utf8').on('data', (chunk: string) => {
@@ -72,10 +90,19 @@ async function machine(run: (m: Machine) => Promise<void>): Promise<void> {
       }
       void ended.then(() => resolve());
     });
-    return { child, output: () => output, ended };
+    return { child, output: () => output, ended, runs: output.includes('Ctrl+C stops the hub.') };
+  };
+  const serve = async () => {
+    const hub = await start();
+    assert.ok(hub.runs, `the hub did not start: ${hub.output()}`);
+    return hub;
+  };
+  const refused = async () => {
+    const hub = await start();
+    return { status: await hub.ended, output: hub.output() };
   };
   try {
-    await run({ dir, env, paths, port, serve });
+    await run({ dir, env, paths, port, serve, refused });
   } finally {
     for (const child of children) if (child.exitCode === null) child.kill('SIGKILL');
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -129,7 +156,7 @@ describe('stellwerk serve', { concurrency: true }, () => {
       hub.child.stderr!.destroy();
       hangUp(hub.child);
       assert.deepEqual(await reply, { status: 200, body: '' }, 'no decision: the app asks');
-      assert.equal(await hub.ended, 0);
+      assert.equal(await hub.ended, 0, hub.output());
       const audit = fs.readFileSync(m.paths.auditFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { result: string; note?: string });
       assert.deepEqual(audit.map((a) => [a.result, a.note]), [['handed-to-app', 'hub stopped']]);
       assert.match(fs.readFileSync(m.paths.sessionsFile, 'utf8'), /projects/);
@@ -168,11 +195,11 @@ describe('stellwerk serve', { concurrency: true }, () => {
       for (const file of [data, ...files]) assert.ok(said.includes(file), `${file} in: ${first.output()}`);
       assert.doesNotMatch(first.output(), new RegExp(TOKEN), 'never the token itself');
       hangUp(first.child);
-      assert.equal(await first.ended, 0);
+      assert.equal(await first.ended, 0, first.output());
       const second = await m.serve();
       assert.doesNotMatch(second.output(), /Other users of this computer/, 'nothing left to close');
       hangUp(second.child);
-      assert.equal(await second.ended, 0);
+      assert.equal(await second.ended, 0, second.output());
     });
   });
 
@@ -183,10 +210,10 @@ describe('stellwerk serve', { concurrency: true }, () => {
       fs.chmodSync(elsewhere, 0o644);
       fs.mkdirSync(path.dirname(m.paths.tokenFile), { recursive: true });
       fs.symlinkSync(elsewhere, m.paths.tokenFile);
-      const hub = await m.serve();
-      assert.equal(await hub.ended, 1, hub.output());
-      assert.match(hub.output(), /starts only when its files are yours alone/);
-      assert.ok(hub.output().includes(m.paths.tokenFile) && /a link/.test(hub.output()), hub.output());
+      const { status, output } = await m.refused();
+      assert.equal(status, 1, output);
+      assert.match(output, /starts only when its files are yours alone/);
+      assert.ok(output.includes(m.paths.tokenFile) && /a link/.test(output), output);
       assert.equal(mode(elsewhere), '644');
     });
   });
