@@ -264,9 +264,9 @@ describe('the forwarder', () => {
     const file = m.paths.codexForwarderFile.replace(/\.mjs$/, '.mts');
     assert.notEqual(file, m.paths.codexForwarderFile);
     writeForwarder(file, source);
-    const run = (input: string) =>
+    const run = (input: string, script = file) =>
       new Promise<{ status: number | null; output: string }>((resolve, reject) => {
-        const child = spawn(process.execPath, [file], { env: { ...process.env, ...m.env }, cwd: m.dir });
+        const child = spawn(process.execPath, [script], { env: { ...process.env, ...m.env }, cwd: m.dir });
         let output = '';
         for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (chunk: string) => (output += chunk));
         child.on('error', reject);
@@ -277,9 +277,14 @@ describe('the forwarder', () => {
       const input = '{"hook_event_name":"PermissionRequest","session_id":"s"}';
       assert.deepEqual(await run(input), { status: 0, output: '{"decision":"made up"}' });
       assert.deepEqual(hub.seen, [{ url: CODEX_HOOK_PATH, auth: `Bearer ${hookToken(TOKEN)}`, type: 'application/json', body: input }]);
+      // Reached through a linked folder (a profile that was moved, /var on macOS): Node names the file by its real path.
+      const linked = path.join(m.dir, 'linked');
+      fs.symlinkSync(path.dirname(file), linked, 'junction');
+      assert.deepEqual(await run(input, path.join(linked, path.basename(file))), { status: 0, output: '{"decision":"made up"}' }, 'through a linked folder');
+      assert.equal(hub.seen.length, 2);
       fs.rmSync(m.paths.tokenFile);
       assert.deepEqual(await run(input), { status: 0, output: '' }, 'without a token it ends without a word');
-      assert.equal(hub.seen.length, 1);
+      assert.equal(hub.seen.length, 2);
     } finally {
       await hub.close();
       m.remove();
@@ -368,7 +373,7 @@ describe('Codex transcripts', () => {
     assert.equal(await projects.projectOf('t1', undefined), 'Lautwerk - Codex', 'renamed in the app');
   });
 
-  test('are read only under the Codex folder, with the long-path prefix as the app sends it', async () => {
+  test('are read only under the Codex folder, with the long-path prefix as the app sends it on Windows', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-codex-t-'));
     const codexRoot = path.join(home, 'sessions');
     fs.mkdirSync(path.join(codexRoot, '2026'), { recursive: true });
@@ -376,7 +381,8 @@ describe('Codex transcripts', () => {
     fs.writeFileSync(file, `${JSON.stringify({ type: 'turn_context', payload: { approvals_reviewer: 'user' } })}\n${tokenCount(100_000, 258_400)}\n`);
     const reports: unknown[] = [];
     const reader = new ContextReader({ root: path.join(home, 'claude'), codexRoot, onUsage: (_, u) => reports.push(u) });
-    assert.deepEqual(await reader.read('s', `\\\\?\\${file}`, 'codex'), { used: 100_000, size: 258_400 });
+    const named = process.platform === 'win32' ? `\\\\?\\${file}` : file;
+    assert.deepEqual(await reader.read('s', named, 'codex'), { used: 100_000, size: 258_400 });
     assert.equal(await reader.codexReviewer(file), 'user');
     assert.equal(await reader.read('s', file, 'claude'), null, 'not a Claude transcript folder');
     const outside = path.join(home, 'rollout.jsonl');

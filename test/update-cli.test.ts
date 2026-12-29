@@ -140,6 +140,8 @@ async function update(windows: Pick<FakeWindows, 'screens' | 'faults' | 'hub' | 
       ...process.env,
       APPDATA: path.join(dir, 'roaming'),
       LOCALAPPDATA: local,
+      USERPROFILE: path.join(dir, 'home'),
+      HOME: path.join(dir, 'home'),
       CODEX_HOME: codexHome,
       STELLWERK_FAKE_WINDOWS: JSON.stringify(fake),
     }, 45_000);
@@ -357,8 +359,8 @@ describe('stellwerk update', { concurrency: true }, () => {
     },
   });
 
-  /** The forwarder's place, in the file as JSON writes it: each backslash doubled. */
-  const IN_PLACE = /local\\\\stellwerk\\\\codex\\\\hook\.mjs/;
+  /** The forwarder's place, in the file as JSON writes it: on Windows each backslash doubled. */
+  const IN_PLACE = /local(\\\\|\/)stellwerk\1codex\1hook\.mjs/;
 
   test("Codex' hooks that run the forwarder of a version before move to its place; others stay as they are", async () => {
     const moved = await update({ screens: [MAIN, SIDE, DESK], codexHooks: codexHooksOf(OLD) });

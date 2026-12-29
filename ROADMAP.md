@@ -407,7 +407,7 @@ of its own:
    Linux). Files only the user may read get mode 600 in a folder with mode 700, set by Node itself, so the
    hub needs no `icacls` there. Links open with `open` (macOS) and `xdg-open` (Linux), the link as the
    only argument and no shell, in the same four forms. The `test` workflow runs on Windows, macOS and
-   Linux.
+   Linux: done. A merge does not wait for macOS until Stellwerk can be set up there; then it does.
 2. **Start at logon and the display.** A LaunchAgent (macOS) and a systemd user unit (Linux) start the
    hub; the display opens in Chrome or Edge in kiosk mode with a profile of its own. Under Wayland an app
    cannot place its own window on a screen, so the README says how to put it there. `setup`, `status`,

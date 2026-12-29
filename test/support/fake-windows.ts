@@ -16,6 +16,7 @@ import cp from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { DISPLAY_TASK, HUB_TASK, type Screen } from '../../src/setup/autostart.ts';
@@ -96,10 +97,18 @@ const refuse = (what: string) => {
   throw new Error(`Not allowed in this test: ${what}`);
 };
 
+// The commands write into the home folder (Claude Code's settings): only ever into one of the test's own.
+if (path.dirname(os.homedir()) !== path.dirname(fake.calls)) refuse(`the home folder ${os.homedir()}`);
+
 Object.defineProperty(process, 'platform', { value: 'win32' });
 // Never the machine's Program Files, where LibreHardwareMonitor may really be set up. Windows gives every
 // process its own ProgramFiles, so a test cannot pass another one in; it is set here, inside the process.
 process.env.ProgramFiles = path.join(path.dirname(fake.calls), 'Program Files');
+// Edge is there on every machine the tests run on: an empty file, never the real one.
+delete process.env['ProgramFiles(x86)'];
+const edgeDir = path.join(process.env.ProgramFiles, 'Microsoft', 'Edge', 'Application');
+fs.mkdirSync(edgeDir, { recursive: true });
+fs.writeFileSync(path.join(edgeDir, 'msedge.exe'), '');
 const childProcess = cp as unknown as Record<string, unknown>;
 
 // The hub: a socket on a free port, which the configuration names.

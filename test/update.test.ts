@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { test } from 'node:test';
-import { checkRelease, expectedHash, releaseDir, releaseFiles, releaseVersion } from '../src/setup/update.ts';
+import { checkRelease, expectedHash, npmOf, releaseDir, releaseFiles, releaseVersion } from '../src/setup/update.ts';
 
 test('a release is stellwerk-X.Y.Z.zip; anything else is refused', () => {
   assert.equal(releaseVersion('stellwerk-0.5.3.zip'), '0.5.3');
@@ -24,6 +24,17 @@ test('the zip must be what SHA256SUMS names', () => {
   assert.doesNotThrow(() => checkRelease(zip, sums, 'stellwerk-0.5.3.zip'));
   assert.throws(() => checkRelease(Buffer.from('something else'), sums, 'stellwerk-0.5.3.zip'), /is not the one SHA256SUMS names/);
   assert.throws(() => checkRelease(zip, sums, 'stellwerk-0.5.4.zip'), /has no line for/);
+});
+
+test('npm is the one that comes with Node.js: next to it on Windows, in lib elsewhere', () => {
+  const npm = path.join('node_modules', 'npm', 'bin', 'npm-cli.js');
+  const node = path.join('nodejs', 'bin', 'node');
+  const beside = path.join('nodejs', 'bin', npm);
+  const inLib = path.join('nodejs', 'lib', npm);
+  assert.equal(npmOf(node, (file) => file === beside), beside);
+  assert.equal(npmOf(node, (file) => file === inLib), inLib);
+  assert.equal(npmOf(node, () => true), beside, 'the one next to it comes first');
+  assert.equal(npmOf(node, () => false), null);
 });
 
 test("its files go inside the release's own folder; a name outside it or leaving it is refused", () => {

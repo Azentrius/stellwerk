@@ -1,15 +1,72 @@
 name: test
 
+# Once per change: a pull request tests its branch, a push only main. With both, every push to an open pull
+# request ran everything twice.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  # Windows, where Stellwerk runs: paths, the token file's permissions, the hub on 127.0.0.1.
+  # The check main requires: green only when Windows and Linux are. The job macos shows its result next to it
+  # and does not hold up a merge while Stellwerk cannot be set up there: GitHub often has no free Mac and then
+  # ends the job after 15 minutes. It belongs into `needs` once Stellwerk runs on macOS.
   test:
+    needs: [windows, linux]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every required system passed
+        env:
+          WINDOWS: ${{ needs.windows.result }}
+          LINUX: ${{ needs.linux.result }}
+        run: |
+          echo "Windows: $WINDOWS, Linux: $LINUX"
+          [ "$WINDOWS" = success ] && [ "$LINUX" = success ]
+
+  # Linux and macOS: the hub, the command line and the display's sign-in (stage 7 of the roadmap, step 1).
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps: &portable-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install from the lockfile
+        run: npm ci
+      - name: Typecheck (hub, tests, display)
+        run: npm run typecheck
+      - name: Build (hub and display)
+        run: npm run build
+      - name: Tests (status model, hook data, settings, configuration, the hub end to end)
+        run: npm test
+      # Edge ends at once when the helper of its sandbox has not these rights, and on this runner it has not.
+      # The sandbox stays on, as it does for a user.
+      - name: Give the helper of Edge's sandbox its rights
+        if: runner.os == 'Linux' && (success() || failure())
+        run: |
+          sudo chown root:root /opt/microsoft/msedge/msedge-sandbox
+          sudo chmod 4755 /opt/microsoft/msedge/msedge-sandbox
+      # Also after failed tests, so that one run shows everything.
+      - name: Display sign-in in a real Edge (another local service gets nothing to decide with)
+        if: success() || failure()
+        run: node tools/check-browser.ts
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps: *portable-steps
+
+  # Windows, where Stellwerk runs today: paths, the token file's permissions, the hub on 127.0.0.1, every check
+  # of the display and the package.
+  windows:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:

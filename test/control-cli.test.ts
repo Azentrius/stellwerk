@@ -67,6 +67,7 @@ async function control(
           APPDATA: roaming,
           LOCALAPPDATA: path.join(dir, 'local'),
           USERPROFILE: path.join(dir, 'home'),
+          HOME: path.join(dir, 'home'),
           CODEX_HOME: path.join(dir, 'codex'),
           STELLWERK_FAKE_WINDOWS: JSON.stringify(fake),
         },
@@ -433,7 +434,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.equal(outcome.files['local/stellwerk/github-token'], 'github_pat_made_up', 'the GitHub token stays with --yes');
     assert.match(outcome.output, /Kept the GitHub token \(--yes keeps tokens and keys\)\. Remove with:\n {2}stellwerk github remove/);
     assert.match(outcome.output, /no administrator rights\. In one that has, run:\n {2}stellwerk hardware uninstall[\s\S]*\n {2}stellwerk uninstall /);
-    assert.match(outcome.output, /Remove-Item -Recurse "[^"]*local\\stellwerk", "[^"]*roaming\\stellwerk"/);
+    assert.match(outcome.output, /Remove-Item -Recurse "[^"]*local[\\/]stellwerk", "[^"]*roaming[\\/]stellwerk"/);
     assert.ok(!outcome.calls.some((c) => c.command === 'netsh'), 'no firewall rule touched without administrator rights');
   });
 

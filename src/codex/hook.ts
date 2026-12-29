@@ -123,6 +123,16 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/**
+ * Whether Node was started with this file (and did not only import it). Node names it by its real path, also
+ * when Codex' hooks reach it through a linked folder.
+ */
+function startedItself(): boolean {
+  const script = process.argv[1];
+  const self = fileURLToPath(import.meta.url);
+  return script !== undefined && (path.resolve(script) === self || fs.realpathSync(script) === self);
+}
+
+if (startedItself()) {
   void main().finally(() => process.exit(0));
 }
