@@ -45,18 +45,19 @@ what the closest alternatives had and Stellwerk had not. Stage 11, which stood f
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
 | 1 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
-| 2 | 8 – Cursor and Copilot CLI | More agents on the same board | medium |
-| 3 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
-| 4 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
-| 5 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
-| 6 | 17 – Shared memory | Read-only check, helps every user at once | small |
-| 7 | 18 – The agents as a track diagram | A page of its own, display only | medium |
-| 8 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
-| 9 | 15, 16 | Tool statistics, background sessions | medium |
-| 10 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
-| 11 | 22, the rest – Plans on the display | Needs to read the plan's file, a new access, and a decision; until then plans stay in the app | medium |
-| 12 | 20 – Jira: a proposal first | Needs the guardrail change | large |
-| 13 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
+| 2 | 12, part 7 – Stopped at a blocked action | A session that needs you must not look done | small |
+| 3 | 8 – Cursor, Copilot CLI and Grok Build | More agents on the same board | medium |
+| 4 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
+| 5 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
+| 6 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
+| 7 | 17 – Shared memory | Read-only check, helps every user at once | small |
+| 8 | 18 – The agents as a track diagram | A page of its own, display only | medium |
+| 9 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
+| 10 | 15, 16 | Tool statistics, background sessions | medium |
+| 11 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
+| 12 | 22, the rest – Plans on the display | Needs to read the plan's file, a new access, and a decision; until then plans stay in the app | medium |
+| 13 | 20 – Jira: a proposal first | Needs the guardrail change | large |
+| 14 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
 
 Stages 4, 10, 20, 21 and 22 each widen what the hub may do. One threat model for all five,
 begun with stage 22 and brought up to date for each of them, costs less than five reviews and keeps their
@@ -423,12 +424,12 @@ and Linux a rule needs root; without it the fixed address `127.0.0.1` is the onl
 
 ---
 
-## Stage 8 – Cursor and GitHub Copilot CLI
+## Stage 8 – Cursor, GitHub Copilot CLI and Grok Build
 
-Cursor decided on 2026-11-03; Copilot CLI proposed. Not planned: Gemini CLI and Antigravity. Their
-sessions appear next to the others, marked "Cursor" and "Copilot CLI". Both run command hooks, so their
-events come through a forwarder, as Codex' do. Each starts with a probe of the real app, as Codex did
-(stage 5).
+Cursor decided on 2026-11-03, Grok Build on 2026-12-29; Copilot CLI proposed. Not planned: Gemini CLI and
+Antigravity. Their sessions appear next to the others, marked "Cursor", "Copilot CLI" and "Grok". All three
+run command hooks, so their events come through a forwarder, as Codex' do. Each starts with a probe of the
+real app, as Codex did (stage 5).
 
 - **Cursor, status first.** Its hooks report a session's start and end, each prompt and tool,
   subagents and the end of a turn. Approvals are harder: `beforeShellExecution` and
@@ -443,6 +444,15 @@ events come through a forwarder, as Codex' do. Each starts with a probe of the r
   notifications, sessions and subagents, so its requests can become cards as Claude Code's do. Its
   HTTP hooks require `https://` for approvals; the forwarder talks to `127.0.0.1` instead. Its hook
   file has a schema of its own (`{"version": 1, "hooks": …}` with `timeoutSec`).
+- **Grok Build, status first.** By its documentation its hooks report a session's start and end, prompts,
+  tools, subagents, compactions, notifications and the end of a turn, also at an error. There is no event for
+  a permission request: only `PreToolUse`, which runs before every tool and lets it run when the hook takes
+  too long. So its requests stay in Grok, as with Cursor, until a probe shows a way to hold only what Grok
+  would ask.
+- **Grok reads Claude Code's hook files too.** The probe shows first whether that includes the user's own
+  settings file, where Stellwerk's hooks stand. Then Grok's events would arrive at Claude Code's addresses:
+  they must not show up as a Claude session, and never as a request that can be allowed. It also shows
+  whether Grok's HTTP hooks could carry the hook token, which would save the forwarder.
 - **Context and costs** where transcripts or hooks carry token counts, to be probed. Cursor's hooks
   carry none.
 
@@ -525,8 +535,8 @@ Decided on 2026-11-03 as "Errors and a stop"; done in 0.16.0 without the stop.
 
 Proposed on 2026-11-07, from the research of November 2026; part 2 and "not yet looked at" in part 5
 added on 2026-12-24. Today a row says *that* a session waits; these parts say what it runs with, how its
-turn ended and *why* it waits. All display only, in small releases. **All parts are done: 1 and 2 in 0.12.0,
-4 and 5 in 0.14.0, 3 and 6 in 0.15.0.**
+turn ended and *why* it waits. All display only, in small releases. **Done: 1 and 2 in 0.12.0, 4 and 5 in
+0.14.0, 3 and 6 in 0.15.0. Open: 7, proposed on 2026-12-29.**
 
 1. **Model, effort and permission mode as chips.** ✅ From Claude Code's tool, permission and turn-end hooks
    (since 2.1.345) and Codex' events. Since 0.15.1 they stand in a session's details; only the
@@ -558,6 +568,13 @@ turn ended and *why* it waits. All display only, in small releases. **All parts 
    of the same name get the folder behind it, or since when the hub knows them, also on their cards. The branch
    is in no hook and mostly the same for such sessions; it comes with stage 14. The colour of `/color` is in no
    hook either.
+7. **Stopped at a blocked action.** In auto mode Claude's own check can block an action without asking anybody
+   (`PermissionDenied`). Mostly the agent finds another way. When it ends its turn there instead, the session
+   shows "Done" today, and only its details name what was blocked, so it is easily missed. It is to stand under
+   "Waiting for you" with that reason, until the next prompt or until somebody looked at it. Only the main
+   agent's, and only when no other tool ran between the block and the end of the turn. Display only: the action
+   cannot be allowed from there. First a probe, since `PermissionDenied` never came up in one: when it comes in
+   the desktop app, and whether `Stop` follows it. The idea comes from T3 Code, which marks such threads "Needs you".
 
 **How the events come.** Claude Code's `SessionStart` takes no HTTP hooks, so the parts that need it get
 a small command forwarder for Claude Code, like Codex' (called as `node "<path>"`, no `.cmd` shims). New
