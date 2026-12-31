@@ -832,6 +832,11 @@ try {
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
   };
   const agent = (id: string) => `#agents [data-session="${id}"]`;
+  // Its new turn makes the first session the one that works the shortest, so it moves down: only then is there something to tap.
+  await until('the first session has moved below the second', async () => {
+    const [first, second] = [await boxOf(agent('agent-01')), await boxOf(agent('agent-02'))];
+    return first !== null && second !== null && first.top > second.top;
+  });
   // A session without the app's id: its details hold no button.
   await click((await until('the second session is in view', () => boxOf(agent('agent-02'))))!);
   await until('its details open', async () => (await browser.call<string | null>(`(s) => document.querySelector(s)?.getAttribute('aria-expanded') ?? null`, agent('agent-02'))) === 'true');

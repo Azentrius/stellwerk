@@ -10,7 +10,7 @@ import type { DueSession } from './due.ts';
 import { naming, providerName } from './naming.ts';
 import { entry } from './dom.ts';
 import type { Texts } from './i18n.ts';
-import { state } from './states.ts';
+import { waitingState } from './states.ts';
 import type { TapList } from './taps.ts';
 import { duration } from './time.ts';
 
@@ -25,7 +25,7 @@ export function renderAnswers(list: HTMLElement, taps: TapList, sessions: DueSes
         .filter(Boolean)
         .join(' · ');
       // The same state as "waiting for you" in the agents column: a note, with the reason as its word.
-      const fresh = entry('answer entry--short', name, since, session.question ?? project, state('info', texts.waitingFor[session.waitingFor]), {
+      const fresh = entry('answer entry--short', name, since, session.question ?? project, waitingState(session, texts), {
         extra: extras.get(session.id),
       });
       const app = providerName(session.provider, session.terminal, texts);

@@ -76,6 +76,10 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   the end of a turn, needs some input, or has a permission open in the app, the session is listed below the
   cards under "Answer in the app", with the question and how long it has been waiting. A plan waits there as
   well ("Plan"): it is read and approved in the app.
+- **Stopped at a blocked action.** In auto mode Claude Code's own check can block an action without asking
+  anybody. When the agent then ends its turn, after three more tools at most, the session is not "done": it is
+  listed there too, as "Blocked: Bash", until your next prompt. Stellwerk only shows it. What was blocked you
+  allow in the app, or do yourself.
 - **Codex, if you like.** The sessions and approvals of the Codex app and of Codex' command line appear
   among the others, marked "Codex" and "Codex CLI" (see [Codex](#codex)).
 - **Plan usage.** How much of your Claude and Codex plans' limits is used, from local sources only (see
@@ -143,10 +147,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.18.0.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.18.0.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.18.0.zip -DestinationPath .
-cd stellwerk-0.18.0
+(Get-FileHash stellwerk-0.19.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.19.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.19.0.zip -DestinationPath .
+cd stellwerk-0.19.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -201,7 +205,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.18.0.zip
+stellwerk update stellwerk-0.19.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -227,7 +231,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.18.0"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.19.0"
 npm link
 ```
 
@@ -250,8 +254,8 @@ then in a terminal:
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-unzip stellwerk-0.18.0.zip
-cd stellwerk-0.18.0
+unzip stellwerk-0.19.0.zip
+cd stellwerk-0.19.0
 npm ci --omit=dev
 npm link                    # makes the command `stellwerk` available; may need sudo
 stellwerk hooks install     # Claude Code
@@ -653,7 +657,7 @@ for questions to `…/hooks/claude-code/question`) with the hooks' own token in 
 | `Stop` | done, what still runs in the background, and the agent's last words | 3 s |
 | `StopFailure` | the turn ended at an error, and why; no `Stop` follows | 3 s |
 | `Interrupt` | stopped, and by whom; no `Stop` follows (Claude Code 2.1.335 or later) | 3 s |
-| `PermissionDenied` | which tool auto mode turned down by itself, for the session's details | 3 s |
+| `PermissionDenied` | which tool auto mode turned down by itself: for the session's details, and to say when a turn stopped at it; answered at once and empty, never with leave to try again | 3 s |
 | `PreCompact`, `PostCompact` | the context is being compacted, and was; both answered at once and empty | 3 s |
 | `SubagentStart`, `SubagentStop` | counting subagents (pairs by `agent_id`) | 3 s |
 | `SessionEnd` | ended, hidden after 10 minutes | 1 s |
@@ -797,7 +801,8 @@ The places on Windows; [macOS and Linux](#macos-and-linux) have the same files i
   the session's context window.
 - Of how a session runs the hub keeps the model, the effort level and the permission mode; of what runs in
   the background only how many tasks, never their commands; of a call that auto mode turned down only the
-  tool's name; of a compaction when it was and whether by hand, never the summary, which `PostCompact`
+  tool's name, and in memory only what it was called with, until the next prompt at the latest, to recognise the same
+  call when it runs after all; of a compaction when it was and whether by hand, never the summary, which `PostCompact`
   carries and which holds the whole session. Of the agent's last answer in a turn it keeps the last one or two sentences, at most 300
   characters, without markup, and only in memory: they are in no file and no log, go with the session's next
   prompt, and are shown as text. Of an error it keeps why, as one of seven words of its own, and in the same way the

@@ -230,6 +230,38 @@ try {
   await send(4, { hook_event_name: 'UserPromptSubmit', prompt: 'x', ...run('default') });
   await until('its next prompt ends it', async () => /^(Working|Arbeitet)$/.test(rowOf((await seen()).rows, 4).icon));
 
+  // ---------- one stops at an action that its own check blocked: it waits for somebody, and says at which ----------
+  const LONG_TOOL = 'mcp__a_server_with_a_long_name__create_a_new_release_and_send_everybody_a_message_about_it';
+  for (const [tool, word] of [['Bash', /^(Blocked|Blockiert): Bash$/], [LONG_TOOL, /^(Blocked|Blockiert): create_a_new_release/]] as const) {
+    await send(2, { hook_event_name: 'PermissionDenied', tool_name: tool, tool_input: { command: 'violet push' }, reason: '[Violet rule]', ...run('auto') });
+    await send(2, { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'notes.md' }, ...run('auto') });
+    await send(2, { hook_event_name: 'Stop', last_assistant_message: 'I was not allowed to push. Please do it yourself.', ...run('auto') });
+    s = await until('the session that stopped at a blocked action waits', async () => {
+      const now = await seen();
+      return word.test(rowOf(now.rows, 2).icon) && /^2\b/.test(now.waiting) ? now : null;
+    });
+    await screenshot(browser, shots, tool === 'Bash' ? 'blocked' : 'blocked-long');
+    check(s.rows.slice(0, 2).map((r) => r.name).sort().join() === [2, 3].map(name).join(), `a session that stopped at a blocked action stands on top with the one that asks ("${rowOf(s.rows, 2).icon.slice(0, 40)}")`);
+    check(rowOf(s.rows, 2).text.includes('Please do it yourself.') && rowOf(s.rows, 2).whole, 'its row has its last words and is in view');
+    const due = await browser.evaluate<{ text: string; label: string; inside: boolean; named: boolean } | null>(`(() => {
+      const item = [...document.querySelectorAll('.answer')].find((e) => e.textContent.includes(${JSON.stringify(name(2))}));
+      if (!item) return null;
+      const box = item.getBoundingClientRect();
+      const word = item.querySelector('.az-label');
+      const title = item.querySelector('.entry__name');
+      const [w, n] = [word.getBoundingClientRect(), title.getBoundingClientRect()];
+      return { text: item.textContent, label: word.textContent, inside: w.left >= box.left && w.right <= box.right + 0.5 && item.scrollWidth <= item.clientWidth, named: n.width > 60 && n.height > 0 };
+    })()`);
+    check(due !== null && word.test(due.label.trim()), `the waiting column says it too ("${due?.label.trim().slice(0, 40)}")`);
+    check(due !== null && due.inside && due.named, 'its line fits there, with the name of the session');
+    check(!(await browser.evaluate<string>('document.body.textContent')).match(/violet push|Violet rule/), 'what was blocked and why is nowhere on the display');
+    await send(2, { hook_event_name: 'UserPromptSubmit', prompt: 'x', ...run('auto') });
+    await until('its next prompt ends it', async () => {
+      const now = await seen();
+      return /^(Working|Arbeitet)$/.test(rowOf(now.rows, 2).icon) && /^1\b/.test(now.waiting);
+    });
+  }
+
   // A session that skips every check: an open lock, which is no triangle, as that means a request.
   await send(7, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' }, ...run('bypassPermissions') });
   await send(8, { hook_event_name: 'Stop', ...run('default') });

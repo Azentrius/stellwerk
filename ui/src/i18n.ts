@@ -32,6 +32,8 @@ export interface Texts {
   status: Record<SessionStatus, string>;
   /** Why a session waits for an answer in the app. */
   waitingFor: Record<WaitingFor, string>;
+  /** Stopped at an action that the agent's own check blocked, and which tool it was. */
+  blockedAt: (tool: string) => string;
   /** A turn that came to its end and that nobody has looked at yet. */
   newlyDone: string;
   /** What the agents' title says: how many wait, are newly done and work; what is none is left out. */
@@ -260,7 +262,9 @@ const en: Texts = {
     plan: 'Plan',
     input: 'Needs input',
     permission: 'Permission',
+    blocked: 'Blocked',
   },
+  blockedAt: (tool) => `Blocked: ${tool}`,
   newlyDone: 'Newly done',
   agentsSummary: ({ waiting, failed, newlyDone, working }) =>
     [waiting > 0 && `${waiting} waiting`, failed > 0 && (failed === 1 ? '1 error' : `${failed} errors`), newlyDone > 0 && `${newlyDone} newly done`, working > 0 && `${working} working`].filter(Boolean).join(' · '),
@@ -534,7 +538,9 @@ const de: Texts = {
     plan: 'Plan',
     input: 'Braucht eine Eingabe',
     permission: 'Freigabe',
+    blocked: 'Blockiert',
   },
+  blockedAt: (tool) => `Blockiert: ${tool}`,
   newlyDone: 'Neu fertig',
   agentsSummary: ({ waiting, failed, newlyDone, working }) =>
     [

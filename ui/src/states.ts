@@ -19,6 +19,7 @@ import type {
 } from '../../src/shared/protocol.js';
 import type { Texts } from './i18n.ts';
 import type { IconName } from './icons.ts';
+import { mcpName } from './naming.ts';
 import { ago, elapsed } from './time.ts';
 
 /** Without judgement, good, a note, attention, an error. */
@@ -69,15 +70,29 @@ const STATUS_ICON: Record<'working' | 'done' | 'unknown' | 'ended', IconName> = 
   ended: 'stop-circle',
 };
 
+/** A tool's name longer than this is cut in a label, which would push out the session's name; its details have all of it. */
+const MAX_TOOL = 32;
+
+/** What a session waits for in the app, also where that stands in the waiting column. */
+export function waitingState(session: Pick<SessionView, 'waitingFor' | 'denied'>, texts: Texts): State {
+  const { waitingFor, denied } = session;
+  if (waitingFor === 'blocked' && denied) {
+    // Of an MCP tool its own name is enough here; its server stands in the session's details.
+    const tool = [...(mcpName(denied.name)?.name || denied.name)];
+    return state('info', texts.blockedAt(tool.length > MAX_TOOL ? `${tool.slice(0, MAX_TOOL - 1).join('')}…` : tool.join('')));
+  }
+  return state('info', texts.waitingFor[waitingFor ?? 'question']);
+}
+
 /**
  * What a session's row says about its state. In colour only what is for somebody: a request, an answer, a turn
  * that ended at an error or is newly done, until somebody looked (`isNew`, seen.ts). What works, is done, was stopped
  * or ended stays without judgement, each with an icon of its own, as the row has no word; so does an error once it is
  * known. A turn that is done says how it ended, when there is more to say.
  */
-export function sessionState(session: Pick<SessionView, 'status' | 'waitingFor' | 'stopped' | 'failed' | 'background'>, isNew: boolean, texts: Texts): State {
+export function sessionState(session: Pick<SessionView, 'status' | 'waitingFor' | 'denied' | 'stopped' | 'failed' | 'background'>, isNew: boolean, texts: Texts): State {
   const { status } = session;
-  if (status === 'waiting') return state('info', texts.waitingFor[session.waitingFor ?? 'question']);
+  if (status === 'waiting') return waitingState(session, texts);
   if (status === 'permission') return state('warning', texts.waitingFor.permission);
   if (status === 'done' && session.failed) return isNew ? state('danger', texts.failures[session.failed]) : state('neutral', texts.failures[session.failed], 'ban');
   if (isNew) return state('success', texts.newlyDone);

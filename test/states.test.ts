@@ -14,7 +14,7 @@ import { checksState, compacts, failingFor, hubState, modeState, monitorState, s
 const languages = ['en', 'de'].map((lang) => pickTexts([lang]).texts);
 const en = languages[0]!;
 const STATUSES: SessionStatus[] = ['permission', 'waiting', 'working', 'done', 'unknown', 'ended'];
-const session = (status: SessionStatus, extra: Partial<SessionView> = {}) => ({ status, waitingFor: status === 'waiting' ? ('question' as const) : null, stopped: null, failed: null, background: 0, ...extra });
+const session = (status: SessionStatus, extra: Partial<SessionView> = {}) => ({ status, waitingFor: status === 'waiting' ? ('question' as const) : null, denied: null, stopped: null, failed: null, background: 0, ...extra });
 const CHECKS: ChecksState[] = ['passing', 'failing', 'pending', 'none'];
 
 const FAILURES: Failure[] = ['limit', 'provider', 'sign-in', 'billing', 'model', 'too-long', 'other'];
@@ -99,6 +99,19 @@ test('sessions: in colour only what is for somebody; what works, is done or ende
     (['question', 'plan', 'input', 'permission'] as const).map((waitingFor) => sessionState(session('waiting', { waitingFor }), false, en).text),
     [en.waitingFor.question, en.waitingFor.plan, en.waitingFor.input, en.waitingFor.permission],
   );
+});
+
+test('sessions: one that stopped at a blocked action names the tool, of an MCP tool without its server', () => {
+  const at = (name: string, texts: typeof en) => sessionState(session('waiting', { waitingFor: 'blocked', denied: { name, at: 1 } }), false, texts);
+  assert.deepEqual(at('Bash', en), { tone: 'info', icon: 'info-circle', text: 'Blocked: Bash' });
+  assert.equal(at('Bash', languages[1]!).text, 'Blockiert: Bash');
+  assert.equal(at('mcp__a_server__send_message', en).text, 'Blocked: send_message');
+  assert.equal(at('mcp__a_server', en).text, 'Blocked: mcp__a_server', 'no name of its own, so the whole one');
+  assert.equal(at('a'.repeat(32), en).text, `Blocked: ${'a'.repeat(32)}`);
+  assert.equal(at('a'.repeat(33), en).text, `Blocked: ${'a'.repeat(31)}…`);
+  // What was turned down earlier says nothing about a session that waits for something else.
+  assert.equal(sessionState(session('waiting', { waitingFor: 'question', denied: { name: 'Bash', at: 1 } }), false, en).text, 'Question');
+  assert.equal(sessionState(session('done', { denied: { name: 'Bash', at: 1 } }), false, en).text, 'Done');
 });
 
 test('checks of a pull request: passed is good, failed an error, running and none without judgement', () => {
