@@ -89,6 +89,8 @@ export interface Texts {
   planWindow: (minutes: number) => string;
   /** When a limit's window starts again: "until 14:20", "until Fri". */
   resets: (at: string) => string;
+  /** The limit is used up before that, at the pace so far: until which day or time it lasts; null: until today. */
+  runsOut: (at: string | null) => string;
   /** The day of the week, short. */
   weekday: (ms: number) => string;
   /** A number with the given decimals, in the language's way. */
@@ -132,6 +134,9 @@ export interface Texts {
     contextOf: (usedK: string, sizeK: string, percent: string) => string;
     subagents: string;
     lastTool: string;
+    /** The step the agent is at, in its own words, in place of the last tool. */
+    step: string;
+    stepOf: (number: number, of: number, text: string) => string;
     session: string;
     unknown: string;
     none: string;
@@ -341,6 +346,7 @@ const en: Texts = {
   planWindow: (m) =>
     m === 10_080 ? 'Week' : m % 1440 === 0 ? (m === 1440 ? 'Day' : `${m / 1440} days`) : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`,
   resets: (at) => `until ${at}`,
+  runsOut: (at) => `runs out ${at ?? 'today'}`,
   weekday: (ms) => new Date(ms).toLocaleDateString('en', { weekday: 'short' }),
   number: (n, decimals) => n.toLocaleString('en', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
   allow: 'Allow',
@@ -398,6 +404,8 @@ const en: Texts = {
     contextOf: (used, size, percent) => `${used}k of ${size}k (${percent} %)`,
     subagents: 'Subagents',
     lastTool: 'Last tool',
+    step: 'Step',
+    stepOf: (number, of, text) => `${number} of ${of} · ${text}`,
     session: 'Session',
     unknown: 'not known',
     none: 'none yet',
@@ -624,6 +632,7 @@ const de: Texts = {
   planWindow: (m) =>
     m === 10_080 ? 'Woche' : m % 1440 === 0 ? (m === 1440 ? 'Tag' : `${m / 1440} Tage`) : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`,
   resets: (at) => `bis ${at}`,
+  runsOut: (at) => `reicht nur bis ${at ?? 'heute'}`,
   weekday: (ms) => new Date(ms).toLocaleDateString('de', { weekday: 'short' }),
   number: (n, decimals) => n.toLocaleString('de', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
   allow: 'Erlauben',
@@ -681,6 +690,8 @@ const de: Texts = {
     contextOf: (used, size, percent) => `${used}k von ${size}k (${percent} %)`,
     subagents: 'Subagenten',
     lastTool: 'Zuletzt',
+    step: 'Schritt',
+    stepOf: (number, of, text) => `${number} von ${of} · ${text}`,
     session: 'Sitzung',
     unknown: 'unbekannt',
     none: 'noch keins',

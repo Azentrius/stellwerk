@@ -178,6 +178,32 @@ test('a blocked action gets an empty answer, waits on the display once the turn 
   assert.doesNotMatch(lines.join('\n'), /secret/);
 });
 
+test("the step of the app's list goes to the display and into no file, no log and no answer", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-steps-'));
+  const sessionsFile = path.join(dir, 'sessions.json');
+  const auditFile = path.join(dir, 'audit.jsonl');
+  const lines: string[] = [];
+  const { hub, port } = await startTestHub({ sessionsFile, auditFile, log: (line) => lines.push(line) });
+  const screen = await display(port);
+  const call = (tool_input: unknown) => hook(port, { hook_event_name: 'PostToolUse', tool_name: 'mcp__ccd_turn__update_plan', tool_input, tool_response: 'secret answer' }).reply;
+  const items = [{ content: 'Open the violet door', status: 'in_progress' }, { content: 'Paint the violet wall', status: 'pending' }];
+  const reply = await call({ scope: 'first_task', intro: 'secret intro', items });
+  assert.deepEqual([reply.status, reply.body], [200, '']);
+  await screen.state((s) => s.sessions[0]?.step?.text === 'Open the violet door');
+  await call({ advance: true });
+  const state = await screen.state((s) => s.sessions[0]?.step?.number === 2);
+  assert.deepEqual(state.sessions[0]!.step, { text: 'Paint the violet wall', number: 2, of: 2 });
+  assert.doesNotMatch(JSON.stringify(state), /secret|violet door/, 'the display gets the one step, not the list');
+  // The tool is documented nowhere: a call of another kind ends the step, not the event.
+  assert.equal((await call({ items: 'violet' })).status, 200);
+  await screen.state((s) => s.sessions[0]?.step === null && s.sessions[0].lastTool?.name === 'mcp__ccd_turn__update_plan');
+  screen.close();
+  await hub.close();
+  assert.ok(fs.readdirSync(dir).length > 0);
+  for (const name of fs.readdirSync(dir)) assert.doesNotMatch(fs.readFileSync(path.join(dir, name), 'utf8'), /secret|violet/, name);
+  assert.doesNotMatch(lines.join('\n'), /secret|violet/);
+});
+
 test('a compaction gets an empty answer, and nothing of what it is told or writes is kept', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-compact-'));
   const sessionsFile = path.join(dir, 'sessions.json');

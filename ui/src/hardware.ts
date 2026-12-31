@@ -2,7 +2,7 @@
 // memory: the load, then the temperature (memory: used of all); a hot part's temperature needs attention.
 // Below them the plans' limits, under a title per provider with how old the values are: the window, how
 // much is used, then when the window starts again; a limit nearly used up needs attention, from 90 % it is
-// red.
+// red. Below a limit that does not last until then, until when it does, with the warning triangle.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -10,7 +10,7 @@ import type { Gauge, HardwareView, MemoryGauge, PlanView } from '../../src/share
 import { el, label } from './dom.ts';
 import type { Texts } from './i18n.ts';
 import { meterTone } from './levels.ts';
-import { currentLimits, limitName, resetText } from './plans.ts';
+import { currentLimits, limitName, resetText, runsOutText } from './plans.ts';
 import { state } from './states.ts';
 import { ago } from './time.ts';
 
@@ -42,7 +42,13 @@ export function renderPlans(container: HTMLElement, plans: readonly PlanView[], 
       const used = percent(limit.used, texts);
       const tone = meterTone(limit.used);
       const shown = tone === 'neutral' ? used : label(state(tone, used));
-      list.append(gaugeRow(`${texts.providers[plan.provider]} ${limitName(limit, texts)}`, limit.used, shown, resetText(limit.resetsAt, now, texts)));
+      const row = gaugeRow(`${texts.providers[plan.provider]} ${limitName(limit, texts)}`, limit.used, shown, resetText(limit.resetsAt, now, texts));
+      if (limit.runsOutAt !== null) {
+        const note = el('dd', 'gauge__note');
+        note.append(label(state('warning', runsOutText(limit, now, texts))));
+        row.append(note);
+      }
+      list.append(row);
     }
   }
   const section = el('section', 'gauge-section');

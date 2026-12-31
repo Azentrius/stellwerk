@@ -82,8 +82,8 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   allow in the app, or do yourself.
 - **Codex, if you like.** The sessions and approvals of the Codex app and of Codex' command line appear
   among the others, marked "Codex" and "Codex CLI" (see [Codex](#codex)).
-- **Plan usage.** How much of your Claude and Codex plans' limits is used, from local sources only (see
-  [Plan usage](#plan-usage)).
+- **Plan usage.** How much of your Claude and Codex plans' limits is used, and until when a limit lasts that will
+  not last until it starts anew, from local sources only (see [Plan usage](#plan-usage)).
 - **Open pull requests, if you like.** With a read-only GitHub token, the open pull requests of one
   owner (all repositories) are listed too, each with the state of its Actions runs, drafts and conflicts
   named; Dependabot's stand behind one line. While a card is there, they give way to it behind a line at the
@@ -100,7 +100,9 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   to get there and back; a new request takes the display back to the first page at once (see
   [Calendar and tasks](#calendar-and-tasks)).
 - **A session's details.** A tap on a session opens its folder, model, context in tokens, subagents, the
-  tool it used last and the first eight characters of its session id below it; the next tap closes them.
+  step it is at and the first eight characters of its session id below it; the next tap closes them. The step
+  ("2 of 4 · Skip a broken file and note it") comes from the list that agents in the Claude desktop app keep; where
+  there is none, the tool used last stands in its place.
 - **A reminder.** A request that waits longer than 20 seconds pulses, and with sound on the tones come
   once more (`remindAfterSeconds`).
 - **A night, if you like.** Between `nightFrom` and `nightTo` (e.g. 23:00 to 07:00) the display goes
@@ -147,10 +149,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.19.0.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.19.0.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.19.0.zip -DestinationPath .
-cd stellwerk-0.19.0
+(Get-FileHash stellwerk-0.20.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.20.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.20.0.zip -DestinationPath .
+cd stellwerk-0.20.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -205,7 +207,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.19.0.zip
+stellwerk update stellwerk-0.20.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -231,7 +233,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.19.0"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.20.0"
 npm link
 ```
 
@@ -254,8 +256,8 @@ then in a terminal:
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-unzip stellwerk-0.19.0.zip
-cd stellwerk-0.19.0
+unzip stellwerk-0.20.0.zip
+cd stellwerk-0.20.0
 npm ci --omit=dev
 npm link                    # makes the command `stellwerk` available; may need sudo
 stellwerk hooks install     # Claude Code
@@ -580,8 +582,15 @@ version, run `stellwerk codex uninstall` with this one, or each event comes twic
 
 Below the hardware the status column shows how much of your plans' limits is used: one row per window
 (Claude 5 h, Claude week, Codex week) with the percent used and when the window starts again. Values an hour
-old or more say so. From 80 % a row needs attention, from 90 % it is red. Stellwerk opens no connection
-for this and reads no login; the values come from two local sources:
+old or more say so. From 80 % a row needs attention, from 90 % it is red.
+
+When a limit does not last until its window starts again at the pace so far, a note below its row says until when it
+does: "runs out Fri", or a time for a window of hours. It is reckoned from the share used and the share of the window
+that has passed, and only once a fifth of the window has passed, a tenth of the limit is used, and the values are not
+older than a seventh of the window (a day of a week). Take it as a hint: in the one recorded week that reached its limit
+the limit came 4 to 26 hours before the forecast. No note means that it lasts, or that nobody can tell yet.
+
+Stellwerk opens no connection for this and reads no login; the values come from two local sources:
 
 - **Claude.** The desktop app gives its sessions a tool, `get_usage`, that reports the account's limits.
   When a session calls it, the `PostToolUse` hook carries the answer to the hub, which keeps only the
@@ -653,7 +662,7 @@ for questions to `…/hooks/claude-code/question`) with the hooks' own token in 
 | `PermissionRequest`, only `AskUserQuestion` | the card for Claude's questions | 620 s |
 | `Notification` | waiting for you (`agent_needs_input`, `elicitation_dialog`, `permission_prompt`, and `quota_auto_resume_stale`: a limit was reset while the computer slept), working again after a limit (`quota_auto_resume_fired`), done (`idle_prompt`); other types are named once in `hub.log` | 3 s |
 | `Elicitation` | an MCP server asks something during its tool call: answered at once and empty, so the app shows its own dialog; named once per server in `hub.log` | 3 s |
-| `PostToolUse`, `PostToolUseFailure` | working; a card allowed in the app goes at once | 3 s |
+| `PostToolUse`, `PostToolUseFailure` | working; a card allowed in the app goes at once; the step of the app's list, the plan's limits | 3 s |
 | `Stop` | done, what still runs in the background, and the agent's last words | 3 s |
 | `StopFailure` | the turn ended at an error, and why; no `Stop` follows | 3 s |
 | `Interrupt` | stopped, and by whom; no `Stop` follows (Claude Code 2.1.335 or later) | 3 s |
@@ -796,6 +805,9 @@ The places on Windows; [macOS and Linux](#macos-and-linux) have the same files i
   and only the token counts, the model, the context window, the session's title and, for Codex, who
   approves and the usage of the plan's limits. Prompts, code and answers in them are not read into the
   hub's state and never reach the display.
+- Of the list of steps an agent keeps in the Claude desktop app (`mcp__ccd_turn__update_plan`) the hub keeps the steps, at
+  most 120 characters each, and only in memory: they are in no file and no log, and go with the next list or the end of
+  the session. The display gets the one step the session is at.
 - Of what tools return, the hub looks only at the desktop app's answer to `get_usage`, and keeps only
   the plan's limits from it (percent, window, reset, the model of a model's own limit) and the size of
   the session's context window.

@@ -352,6 +352,12 @@ send('pipeline', 'data-pipeline', {
     },
   ],
 });
+// The app's list of steps: a tap on the session shows the one it is at.
+const steps = ['Find where the import stops', 'Skip a broken file and note it', 'Test with last night\'s files', 'Update the docs'];
+const list = (input: Record<string, unknown>) => send('pipeline', 'data-pipeline', { hook_event_name: 'PostToolUse', tool_name: 'mcp__ccd_turn__update_plan', tool_input: input });
+list({ items: steps.map((content, i) => ({ content, status: i === 0 ? 'in_progress' : 'pending' })) });
+await pause(100);
+list({ advance: true });
 // Waiting for an answer in the app: a question, and a permission the app shows itself.
 send('design', 'design-tokens', {
   hook_event_name: 'PermissionRequest',

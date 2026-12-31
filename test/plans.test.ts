@@ -13,7 +13,7 @@ import { ContextReader, codexPlanOfLine } from '../src/hub/context.ts';
 import { CLAUDE_USAGE_TOOL, PlanBook, claudePlanOfHook, claudeWindowOfHook } from '../src/hub/plans.ts';
 import { pickTexts } from '../ui/src/i18n.ts';
 import { meterTone } from '../ui/src/levels.ts';
-import { currentLimits, limitName, resetText } from '../ui/src/plans.ts';
+import { currentLimits, limitName, resetText, runsOutAt, runsOutText } from '../ui/src/plans.ts';
 
 const AT = '2026-10-18T03:11:28.392Z';
 const tokenCount = (rateLimits: unknown, timestamp: unknown = AT) =>
@@ -193,8 +193,8 @@ describe('The display', () => {
       recordedAt: 0,
     };
     assert.deepEqual(currentLimits(view, 6000), [
-      { used: 0, windowMinutes: 300, resetsAt: null },
-      { used: 84, windowMinutes: 10_080, resetsAt: 9000 },
+      { used: 0, windowMinutes: 300, resetsAt: null, runsOutAt: null },
+      { used: 84, windowMinutes: 10_080, resetsAt: 9000, runsOutAt: null },
     ]);
     assert.deepEqual([84, 92].map(meterTone), ['warning', 'danger'], 'attention from 80 %, red from 90 %, as for the context');
   });
@@ -220,5 +220,52 @@ describe('The display', () => {
     assert.equal(resetText(new Date(2026, 9, 22, 7, 41).getTime(), now, texts), 'bis Do');
     assert.equal(resetText(new Date(2026, 9, 22, 7, 41).getTime(), now, en), 'until Thu');
     assert.equal(resetText(null, now, texts), '');
+  });
+
+  // A week that began on Sunday, 2026-10-18 at 00:00 and starts again a week later.
+  const HOUR = 3_600_000;
+  const WEEK = 168 * HOUR;
+  const start = new Date(2026, 9, 18).getTime();
+  const week = (used: number) => ({ used, windowMinutes: 10_080, resetsAt: start + WEEK });
+
+  test('a limit that does not last at the pace so far says when it runs out', () => {
+    const at = start + 0.5 * WEEK;
+    assert.equal(runsOutAt(week(75), at, at), start + (0.5 / 0.75) * WEEK, 'three quarters used in half the week: the rest lasts a third as long');
+    assert.equal(runsOutAt(week(50), at, at), null, 'just enough');
+    assert.equal(runsOutAt(week(51), at, at)! < start + WEEK, true);
+    assert.equal(runsOutAt(week(100), at, at), null, 'used up already');
+    assert.equal(runsOutAt({ ...week(75), resetsAt: null }, at, at), null, 'nobody knows when the window began');
+  });
+
+  test('it says nothing with too little to go by, from old values, or when that time has passed', () => {
+    const early = start + 0.2 * WEEK;
+    assert.notEqual(runsOutAt(week(40), early, early), null, 'a fifth of the window has passed');
+    assert.equal(runsOutAt(week(40), early - 1, early), null);
+    const hours = { used: 10, windowMinutes: 300, resetsAt: start + 5 * HOUR };
+    assert.equal(runsOutAt({ ...hours, used: 9.9 }, start + HOUR, start + HOUR), null);
+    assert.equal(runsOutAt({ ...hours, used: 21 }, start + HOUR, start + HOUR) !== null, true);
+    const at = start + 0.5 * WEEK;
+    assert.notEqual(runsOutAt(week(75), at, at + 24 * HOUR), null, 'values a day old');
+    assert.equal(runsOutAt(week(75), at, at + 24 * HOUR + 1), null, 'older ones say nothing about today');
+    assert.equal(runsOutAt(week(95), at, at + 5 * HOUR), null, 'that time has passed, and nobody knows what happened');
+    assert.equal(runsOutAt(week(75), start + 1.1 * WEEK, start + 1.1 * WEEK), null, 'the window started again');
+  });
+
+  test('it is told by the day in a week, by the quarter of an hour in five hours', () => {
+    const now = start + 0.5 * WEEK; // Wednesday, 12:00
+    const text = (at: number, windowMinutes: number, t = texts, from = now) => runsOutText({ used: 75, windowMinutes, resetsAt: start + WEEK, runsOutAt: at }, from, t);
+    assert.equal(text(now + 40 * HOUR, 10_080), 'reicht nur bis Fr');
+    assert.equal(text(now + 40 * HOUR, 10_080, en), 'runs out Fri');
+    assert.equal(text(now + 11 * HOUR, 10_080), 'reicht nur bis heute');
+    assert.equal(text(now + 11 * HOUR, 10_080, en), 'runs out today');
+    assert.equal(text(now + 1.2 * HOUR, 300), 'reicht nur bis 13:00', 'rather too early than too late');
+    assert.equal(text(now + 0.6 * HOUR, 300, texts, now + 0.55 * HOUR), 'reicht nur bis 12:36', 'but never a time that has passed');
+  });
+
+  test("a model's own limit shows when it does not last, also below the share that needs attention", () => {
+    const at = start + 0.5 * WEEK;
+    const view = (fable: number): PlanView => ({ provider: 'claude', limits: [week(20), { ...week(fable), model: 'Fable' }], recordedAt: at });
+    assert.deepEqual(currentLimits(view(49), at).map((l) => limitName(l, texts)), ['Woche']);
+    assert.deepEqual(currentLimits(view(60), at).map((l) => limitName(l, texts)), ['Woche', 'Fable']);
   });
 });

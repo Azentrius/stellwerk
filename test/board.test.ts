@@ -20,6 +20,7 @@ import {
   type Settlement,
 } from '../src/hub/board.ts';
 import type { HookEvent, PermissionRequestEvent } from '../src/hub/hook-input.ts';
+import { STEPS_TOOL } from '../src/hub/steps.ts';
 
 const SESSION = 'session-1';
 const CWD = 'C:\\Projekte\\shop-api';
@@ -49,6 +50,48 @@ describe('sessions', () => {
     assert.deepEqual(lastTool(), { name: 'Read', at: 3000 }, 'a subagent of the session too');
     board.apply(event('PostToolUseFailure', { tool_name: 'Edit', tool_input: {}, error: 'no' }), 4000);
     assert.deepEqual(lastTool(), { name: 'Edit', at: 4000 });
+  });
+
+  test('a session says which step of its list it is at, while it works', () => {
+    const board = new Board();
+    const call = (input: Record<string, unknown>, extra: Record<string, unknown> = {}, name = 'PostToolUse') => event(name, { tool_name: STEPS_TOOL, tool_input: input, ...extra });
+    const items = ['Read', 'Build', 'Test'].map((content, i) => ({ content, status: i === 0 ? 'in_progress' : 'pending' }));
+    const step = () => board.view().sessions[0]?.step;
+    board.apply(event('UserPromptSubmit'), 1);
+    assert.equal(step(), null);
+    board.apply(call({ items }), 2);
+    assert.deepEqual(step(), { text: 'Read', number: 1, of: 3 });
+    board.apply(event('PostToolUse', { tool_name: 'Bash', tool_input: {} }), 3);
+    assert.deepEqual(step(), { text: 'Read', number: 1, of: 3 }, 'other tools leave it');
+    board.apply(call({ advance: true }, { agent_id: 'sub-1' }), 4);
+    board.apply(call({ advance: true }, {}, 'PostToolUseFailure'), 5);
+    assert.equal(step()?.number, 1, "neither a subagent's list nor a call that failed");
+    board.apply(call({ advance: true }), 6);
+    assert.deepEqual(step(), { text: 'Build', number: 2, of: 3 });
+    board.addPermission('r1', request(), 7, HOLD);
+    assert.equal(step()?.number, 2, 'also while a permission is open');
+    assert.doesNotMatch(JSON.stringify(board.snapshot()), /Build|step/, 'in no snapshot for the next run');
+  });
+
+  test('a list outlasts the end of a turn, but shows again only once the agent went on with it', () => {
+    for (const end of [event('Stop'), event('StopFailure', { error: 'server_error' }), event('Interrupt', { source: 'user' })]) {
+      const board = new Board();
+      const step = () => board.view().sessions[0]?.step ?? null;
+      board.apply(event('PostToolUse', { tool_name: STEPS_TOOL, tool_input: { items: [{ content: 'Read', status: 'in_progress' }, { content: 'Build', status: 'pending' }] } }), 1);
+      assert.equal(step()?.number, 1);
+      board.apply(end, 2);
+      assert.equal(step(), null, 'nothing is at work');
+      board.apply(event('PostToolUse', { tool_name: 'Bash', tool_input: {} }), 3);
+      assert.equal(step(), null, 'it may be about something else now');
+      board.apply(event('PostToolUse', { tool_name: STEPS_TOOL, tool_input: { advance: true } }), 4);
+      assert.deepEqual(step(), { text: 'Build', number: 2, of: 2 }, 'woken by a background task it goes on');
+      board.apply(event('UserPromptSubmit'), 5);
+      assert.equal(step(), null, 'a new prompt');
+      board.apply(event('SessionEnd'), 6);
+      board.apply(event('UserPromptSubmit'), 7);
+      board.apply(event('PostToolUse', { tool_name: STEPS_TOOL, tool_input: { start: 1 } }), 8);
+      assert.equal(step(), null, 'the end of the session ends the list');
+    }
   });
 
   test('a session appears with its first event, named after the last part of its directory', () => {

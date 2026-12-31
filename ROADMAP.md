@@ -42,23 +42,23 @@ touch no guardrail come first; the stages that widen what the hub may do come on
 model for them. Questions, the first part of stage 22, came earlier and are done (0.13.0): answering them is
 what the closest alternatives had and Stellwerk had not. Stage 11, which stood first, is done (0.16.0), and so
 is the first step of stage 7 (0.18.0); its other two come once the first was tried on a real Mac and a real Linux.
-Part 7 of stage 12, a session stopped at a blocked action, is done as well (0.19.0).
+Part 7 of stage 12, a session stopped at a blocked action, is done as well (0.19.0), and so are the forecast of stage 9,
+part 8 of stage 12 and with it the steps of stage 14 (0.20.0).
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 9, the forecast alone, and 12, part 8 – What it is doing | Says whether the plan lasts and what a session is at; display only | small |
-| 2 | 8 – Cursor, Copilot CLI and Grok Build | More agents on the same board | medium |
-| 3 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
-| 4 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
-| 5 | 14 – Progress and review | Tasks, branch and pull request at each session | medium |
-| 6 | 17 – Shared memory | Read-only check, helps every user at once | small |
-| 7 | 18 – The agents as a track diagram | A page of its own, display only | medium |
-| 8 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
-| 9 | 15, 16 | Tool statistics, background sessions | medium |
-| 10 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
-| 11 | 22, the rest – Plans on the display | Needs to read the plan's file, a new access, and a decision; until then plans stay in the app | medium |
-| 12 | 20 – Jira: a proposal first | Needs the guardrail change | large |
-| 13 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
+| 1 | 8 – Cursor, Copilot CLI and Grok Build | More agents on the same board | medium |
+| 2 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
+| 3 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
+| 4 | 14 – Progress and review | Branch and pull request at each session | medium |
+| 5 | 17 – Shared memory | Read-only check, helps every user at once | small |
+| 6 | 18 – The agents as a track diagram | A page of its own, display only | medium |
+| 7 | 19 – A window for everyone | Stellwerk without a second screen and without jargon | medium |
+| 8 | 15, 16 | Tool statistics, background sessions | medium |
+| 9 | 4, 10, 6 | Shortcuts, keys, touch: when the hardware is there | medium |
+| 10 | 22, the rest – Plans on the display | Needs to read the plan's file, a new access, and a decision; until then plans stay in the app | medium |
+| 11 | 20 – Jira: a proposal first | Needs the guardrail change | large |
+| 12 | 21 – Jira: implement on a tap | Needs stage 20 and the guardrail change | large |
 
 Stages 4, 10, 20, 21 and 22 each widen what the hub may do. One threat model for all five,
 begun with stage 22 and brought up to date for each of them, costs less than five reviews and keeps their
@@ -269,6 +269,13 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.20.0 – Does the plan last, and which step is it at ✅
+
+Done in 0.20.0 (see [CHANGELOG](CHANGELOG.md)): the forecast of stage 9 and part 8 of stage 12, which is the first part of
+stage 14 as well. A limit that does not last says until when it does; a session's details name the step it is at.
+
+---
+
 ## 0.19.0 – Stopped at a blocked action ✅
 
 Done in 0.19.0 (see [CHANGELOG](CHANGELOG.md)): part 7 of stage 12. A session whose turn ended at an action that auto
@@ -475,7 +482,7 @@ real app, as Codex did (stage 5).
 
 ## Stage 9 – Costs and limits
 
-Costs decided on 2026-11-03, the details are proposals; the limits' forecast proposed on 2026-11-07.
+Costs decided on 2026-11-03, the details are proposals; the limits' forecast proposed on 2026-11-07 and done in 0.20.0.
 
 - **Costs.** What each session's work would cost at the providers' API prices, from the token counts in
   its transcript: input, output, cache reads and cache writes, per model. The hub reads a transcript once
@@ -488,12 +495,11 @@ Costs decided on 2026-11-03, the details are proposals; the limits' forecast pro
 - **A budget.** An optional budget for the day (`dailyBudget`, in the currency of the prices): from 80 %
   of it the day's total needs attention, from 90 % it is red, as the plan usage is. Without a budget the
   total is only a number.
-- **The plans' windows.** The plan usage of stage 3 gets the time until each limit is reset and a plain
-  forecast ("at this pace the five-hour limit is reached at 15:40"). It is reckoned from the share used and the
-  share of the window that has passed, so it needs nothing new and can come before the costs. At the start of a
-  window, when there is too little to go by, it says nothing. A session that stopped at a limit shows it
-  since 0.16.0. Background sessions use a plan as interactive ones do, so ten
-  sessions use it about ten times as fast as one; the forecast makes that visible.
+- **The plans' windows.** ✅ Done in 0.20.0. The plan usage of stage 3 says when a limit does not last until its window
+  starts again ("runs out Fri"), reckoned from the share used and the share of the window that has passed. Looked at
+  against the values recorded from October to December 2026: in the one week that reached its limit 97 of 105 values would
+  have warned, and none in the weeks that did not; the limit came 4 to 26 hours before the forecast, so it names the day
+  and not the hour. It says nothing before a fifth of the window has passed.
 
 On a plan this is what the work would cost on the API, not what is billed, and the display says so. The
 agents' own cost figures are estimates too, not invoices. No connection to another machine: no prices are
@@ -548,12 +554,12 @@ Decided on 2026-11-03 as "Errors and a stop"; done in 0.16.0 without the stop.
 
 ---
 
-## Stage 12 – What each session is doing
+## Stage 12 – What each session is doing ✅
 
 Proposed on 2026-11-07, from the research of November 2026; part 2 and "not yet looked at" in part 5
 added on 2026-12-24. Today a row says *that* a session waits; these parts say what it runs with, how its
 turn ended and *why* it waits. All display only, in small releases. **Done: 1 and 2 in 0.12.0, 4 and 5 in
-0.14.0, 3 and 6 in 0.15.0, 7 in 0.19.0. Open: 8, proposed on 2026-12-31.**
+0.14.0, 3 and 6 in 0.15.0, 7 in 0.19.0, 8 in 0.20.0.**
 
 1. **Model, effort and permission mode as chips.** ✅ From Claude Code's tool, permission and turn-end hooks
    (since 2.1.345) and Codex' events. Since 0.15.1 they stand in a session's details; only the
@@ -592,11 +598,10 @@ turn ended and *why* it waits. All display only, in small releases. **Done: 1 an
    otherwise: the three where the agent gave up had up to three tools in between, the others eight or more. So three
    are the limit. Display only: the action cannot be allowed from there. The idea comes from T3 Code, which marks such
    threads "Needs you".
-8. **What it is doing right now.** One plain word for a working session, such as reads, edits, tests or searches,
-   from the kind of tool it uses, never from the tool's input. Claude Code reports a tool here only once it is done.
-   Saying it while the tool runs takes `PreToolUse`, an event that could block: it is only observed, as the
-   others below. A probe first shows what one more hook before every tool costs. The word stands in the
-   details, unless the row stays calm with it. The idea comes from PhoneBox.
+8. **What it is doing right now.** ✅ The step the agent itself names, from the list the Claude desktop app keeps for a
+   turn: "2 of 4 · Skip a broken file and note it", in a session's details. It comes with `PostToolUse`, which the hub
+   gets anyway. The first plan was one word from the kind of tool ("reads", "edits", "tests"), with a hook before every
+   tool; why not, is under [Not planned](#not-planned). The idea comes from PhoneBox.
 
 **How the events come.** Claude Code's `SessionStart` takes no HTTP hooks, so the parts that need it get
 a small command forwarder for Claude Code, like Codex' (called as `node "<path>"`, no `.cmd` shims). New
@@ -640,9 +645,9 @@ Proposed on 2026-11-07. Two ways for the agents to send their own figures to the
 Proposed on 2026-11-07. Review is the second bottleneck after attention, so the display shows how far a
 session is and where its work lands.
 
-- **Tasks.** "3/7 tasks · now: …" with a thin bar, from Claude Code's `TaskCreated` and `TaskCompleted`
-  (`task_subject`, from 2.1.290), answered at once and empty. Codex documents no such event; the probe
-  shows whether its plan can be read from its transcripts.
+- **Tasks.** ✅ For the Claude desktop app done in 0.20.0, from its own list of steps, without a bar: how many steps are
+  left says nothing about how long they take. Open: Claude Code in a terminal (`TaskCreated` and `TaskCompleted`,
+  `task_subject`, from 2.1.290) and Codex, where a probe first shows whether its plan reaches the hub.
 - **Branch, worktree and pull request at the session.** The folder comes with every event (`cwd`,
   `CwdChanged`), worktree and pull request with stage 13's statusline. A session that opened a pull
   request shows its number with the checks the display knows already, and moves to a group "ready for
@@ -817,6 +822,11 @@ Stellwerk from a display that decides with a person into a remote control:
   `continue: false`, but only when it is asked, between two tools. Of 75 real stops 61 fell into a running tool,
   often a long one, so a tap would have acted within ten seconds in less than one case in five; the app's own button
   acts at once, and a session's details open it there. In a subagent it ends only the subagent.
+- **A word for the kind of tool that runs,** as "reads" or "tests" (dropped on 2026-12-31; it was the first plan for part 8
+  of stage 12). Of the time in about 61,000 tool calls two thirds were shell commands, so it would have said "runs a
+  command" most of the time and changed every few seconds; "tests" could only be read from the command itself. And it takes
+  `PreToolUse`, whose answer can allow, deny or change every call before it runs, while Claude Code does not check who
+  answers.
 - **Messages between sessions or answers typed into a session,** and speaking to agents: the hub would have to write
   prompts into sessions, and anything that reaches the hub could then instruct them. An idle session calls no hook
   and could not be reached anyway. Picking one of the options an agent offers is not that; it works since 0.13.0.
