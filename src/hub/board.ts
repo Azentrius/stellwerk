@@ -118,6 +118,11 @@ export const ASYNC_QUESTION_TOOLS: ReadonlySet<string> = new Set(['request_user_
  * session then waits for the user instead of being done.
  */
 export const WRAP_UP_TOOL = 'mcp__ccd_turn__wrap_up';
+/**
+ * Up to so many tools after a blocked action, a turn that ends has stopped at it: the agent only looked something up or
+ * took a note. In eight real cases it was none to three when the agent gave up, and eight or more when it found another way.
+ */
+const AT_A_BLOCK_TOOLS = 3;
 /** A question longer than this is cut; the display shows it in one line anyway. */
 export const MAX_QUESTION = 300;
 
@@ -193,8 +198,13 @@ interface Session {
   stopped: StoppedBy | null;
   /** Why the last turn ended at an error; null when it did not. */
   failed: Failure | null;
-  /** The tool the agent's own check turned down last. */
+  /** The main agent's tool that its own check turned down last. */
   denied: { name: string; at: number } | null;
+  /**
+   * What it was turned down with, and how many tools the main agent ran since; null when none was in this turn, or
+   * when that is over (countSinceBlock).
+   */
+  blocked: { inputKey: string | null; tools: number } | null;
   /** Since when its context is being compacted: until PostCompact or anything else the main agent reports. */
   compacting: number | null;
   /** The last compaction that came to its end. */
@@ -245,6 +255,18 @@ function setStatus(session: Session, base: Exclude<BaseStatus, 'waiting'>, now: 
   session.waitingFor = null;
   session.waitingSince = null;
   session.question = null;
+}
+
+/**
+ * The main agent ran a tool after one was blocked: the same call ran after all, somebody answered a question
+ * meanwhile, or the agent goes on without it. The app's box at the end of a turn is part of that end.
+ */
+function countSinceBlock(session: Session, tool: string, input: Record<string, unknown> | undefined, ran: boolean): void {
+  const { blocked } = session;
+  if (!blocked || tool === WRAP_UP_TOOL) return;
+  const same = ran && blocked.inputKey !== null && tool === session.denied?.name && input !== undefined && canonicalJson(input) === blocked.inputKey;
+  const answered = ran && tool === QUESTION_TOOL;
+  session.blocked = same || answered || blocked.tools >= AT_A_BLOCK_TOOLS ? null : { ...blocked, tools: blocked.tools + 1 };
 }
 
 /**
@@ -359,21 +381,28 @@ export class Board {
         setStatus(session, 'working', now);
         session.since = now;
         session.wrapUp = null;
+        session.blocked = null;
         session.openQuestion = null;
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
 
       case 'Stop': {
-        // A turn that ended with a question in the app's box waits for the answer; otherwise it is done.
+        // A turn that ended with a question in the app's box waits for the answer, one that ended at a blocked action
+        // for somebody to look at it; otherwise it is done. What still runs in the background may bring it back to
+        // work, so with that a blocked action is not the end yet.
         const wrapUp = session.wrapUp;
         session.wrapUp = null;
+        const runs = (event.background_tasks ?? []).filter((task) => RUNNING.has(task.status ?? '')).length;
+        const blocked = session.blocked !== null && runs === 0;
+        if (runs === 0) session.blocked = null;
         if (wrapUp) waitFor(session, wrapUp.reason, now, wrapUp.question);
+        else if (blocked) waitFor(session, 'blocked', now);
         else {
           setStatus(session, 'done', now);
           session.since = now;
           session.finishedAt = now;
         }
         session.lastWords = lastWords(event.last_assistant_message);
-        session.background = (event.background_tasks ?? []).filter((task) => RUNNING.has(task.status ?? '')).length;
+        session.background = runs;
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
       }
 
@@ -382,6 +411,7 @@ export class Board {
         // nothing (below). What was asked meanwhile, nobody waits for any more.
         if (!failed) return [];
         session.wrapUp = null;
+        session.blocked = null;
         setStatus(session, 'done', now);
         session.since = now;
         session.finishedAt = now;
@@ -394,14 +424,18 @@ export class Board {
         if (agentId !== null) return [];
         const by = event.source ?? '';
         session.wrapUp = null;
+        session.blocked = null;
         setStatus(session, 'done', now);
         session.stopped = STOPPERS.has(by) ? (by as StoppedBy) : 'unknown';
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
       }
 
       case 'PermissionDenied':
-        // Nobody was asked: the agent's own check decided. The turn goes on.
+        // Nobody was asked: the agent's own check decided. The turn goes on; whether the agent stops at it, its end
+        // shows. A subagent's is the main agent's to deal with.
+        if (agentId !== null) return [];
         session.denied = { name: event.tool_name, at: now };
+        session.blocked = { inputKey: event.tool_input ? canonicalJson(event.tool_input) : null, tools: 0 };
         return [];
 
       case 'PostToolUse':
@@ -409,7 +443,10 @@ export class Board {
         // The tool ran, so a matching open request was allowed in the app (and a question answered). Only
         // the main agent's tools say what the session does: a subagent working on leaves a question of the
         // main agent open.
-        if (agentId === null) setStatus(session, 'working', now);
+        if (agentId === null) {
+          setStatus(session, 'working', now);
+          countSinceBlock(session, event.tool_name, event.tool_input, event.hook_event_name === 'PostToolUse');
+        }
         session.lastTool = { name: event.tool_name, at: now };
         if (event.hook_event_name === 'PostToolUse' && event.tool_name === WRAP_UP_TOOL && agentId === null) {
           session.wrapUp = wrapUpOf(event.tool_input);
@@ -1054,6 +1091,7 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     stopped: null,
     failed: null,
     denied: null,
+    blocked: null,
     compacting: null,
     compacted: null,
     subagents: new Set(),

@@ -9,10 +9,11 @@
 export type SessionStatus = 'permission' | 'waiting' | 'working' | 'done' | 'unknown' | 'ended';
 
 /**
- * What a waiting session waits for: an answer to a question, the approval of a plan, some input, or a
- * permission whose card is open in the app. One that only has no next prompt is done.
+ * What a waiting session waits for: an answer to a question, the approval of a plan, some input, a permission
+ * whose card is open in the app, or somebody to look at an action its own check blocked, at which it stopped
+ * (`denied` names the tool). One that only has no next prompt is done.
  */
-export type WaitingFor = 'question' | 'plan' | 'input' | 'permission';
+export type WaitingFor = 'question' | 'plan' | 'input' | 'permission' | 'blocked';
 
 /** Whose agent a session is: Claude Code (the Claude app or CLI) or Codex (the Codex app). */
 export type Provider = 'claude' | 'codex';
@@ -73,7 +74,7 @@ export interface SessionView {
   stopped: StoppedBy | null;
   /** Its last turn ended at an error (its status is 'done'), and why; null otherwise. */
   failed: Failure | null;
-  /** The tool the agent's own check turned down last (Claude Code's auto mode), and when. */
+  /** The main agent's tool that the agent's own check turned down last (Claude Code's auto mode), and when. */
   denied: { name: string; at: number } | null;
   /** Since when its context is being compacted; null when it is not. */
   compacting: number | null;

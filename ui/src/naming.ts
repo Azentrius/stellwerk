@@ -54,3 +54,10 @@ export function modelName(model: string): string {
   const [, family = '', major, minor] = parts;
   return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${major}${minor === undefined ? '' : `.${minor}`}`;
 }
+
+/** An MCP tool's name in its parts, mcp__<server>__<tool>; null for any other tool. */
+export function mcpName(tool: string): { server: string; name: string } | null {
+  if (!tool.startsWith('mcp__')) return null;
+  const [, server = '', ...rest] = tool.split('__');
+  return { server, name: rest.join('__') };
+}

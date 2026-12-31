@@ -948,6 +948,87 @@ describe('How a turn ended', () => {
   });
 });
 
+describe('a turn that stops at a blocked action', () => {
+  const INPUT = { command: 'git push' };
+  const blocked = (more: Record<string, unknown> = {}) => event('PermissionDenied', { tool_name: 'Bash', tool_input: INPUT, ...more });
+  const tool = (name = 'Read', more: Record<string, unknown> = {}) => event('PostToolUse', { tool_name: name, tool_input: { file_path: 'notes.md' }, ...more });
+  const ending = (board: Board) => { const s = board.view().sessions[0]!; return [s.status, s.waitingFor]; };
+  /** A turn with these events, the first at 2; its end follows unless they bring it along. */
+  const turn = (...events: HookEvent[]) => {
+    const board = new Board();
+    [event('UserPromptSubmit'), ...events].forEach((e, i) => board.apply(e, i + 1));
+    if (!events.some((e) => ['Stop', 'StopFailure', 'Interrupt'].includes(e.hook_event_name))) {
+      board.apply(event('Stop', { last_assistant_message: 'I may not push. Please do it yourself.' }), 50);
+    }
+    return board;
+  };
+  const WAITS = ['waiting', 'blocked'];
+  const DONE = ['done', null];
+
+  test('waits for somebody, with the tool and its last words, until the next prompt', () => {
+    const board = turn(blocked());
+    const s = board.view().sessions[0]!;
+    assert.deepEqual([s.status, s.waitingFor, s.waitingSince, s.denied, s.question, s.finishedAt], ['waiting', 'blocked', 50, { name: 'Bash', at: 2 }, null, null]);
+    assert.equal(s.lastWords, 'I may not push. Please do it yourself.');
+    board.apply(event('Notification', { notification_type: 'idle_prompt' }), 110);
+    assert.deepEqual(ending(board), WAITS, 'being idle after it does not make it done');
+    board.apply(event('UserPromptSubmit'), 120);
+    assert.deepEqual(ending(board), ['working', null]);
+    board.apply(event('Stop'), 130);
+    assert.deepEqual(ending(board), DONE, 'the next turn starts without it');
+  });
+
+  test('up to three tools after it are its end, a fourth says that the agent went on', () => {
+    assert.deepEqual(ending(turn(blocked(), tool(), tool(), tool())), WAITS);
+    assert.deepEqual(ending(turn(blocked(), tool(), event('PostToolUseFailure', { tool_name: 'Read' }), tool())), WAITS);
+    assert.deepEqual(ending(turn(blocked(), tool(), tool(), tool(), tool())), DONE);
+    assert.deepEqual(ending(turn(blocked(), tool(), tool(), tool(), tool(), blocked())), WAITS, 'blocked again');
+  });
+
+  test('the same call that ran after all ends it, another or a failed one does not', () => {
+    assert.deepEqual(ending(turn(blocked(), tool('Bash', { tool_input: { ...INPUT } }))), DONE);
+    assert.deepEqual(ending(turn(blocked(), tool('Bash', { tool_input: { command: 'git status' } }))), WAITS);
+    assert.deepEqual(ending(turn(blocked(), tool('PowerShell', { tool_input: INPUT }))), WAITS);
+    assert.deepEqual(ending(turn(blocked(), event('PostToolUseFailure', { tool_name: 'Bash', tool_input: INPUT }))), WAITS);
+    assert.deepEqual(ending(turn(blocked({ tool_input: undefined }), tool('Bash', { tool_input: undefined }))), WAITS, 'without its input nothing is the same');
+  });
+
+  test('a question that was answered since ends it', () => {
+    const asked = { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Push it yourself?' }] } };
+    assert.deepEqual(ending(turn(blocked(), event('PostToolUse', asked))), DONE);
+    assert.deepEqual(ending(turn(blocked(), event('PostToolUseFailure', asked))), WAITS);
+  });
+
+  test("a subagent's block and its tools say nothing about the main agent", () => {
+    const board = turn(blocked({ agent_id: 'a1' }));
+    assert.deepEqual([...ending(board), board.view().sessions[0]!.denied], [...DONE, null]);
+    const sub = tool('Read', { agent_id: 'a1' });
+    assert.deepEqual(ending(turn(blocked(), sub, sub, sub, sub)), WAITS);
+  });
+
+  test("the app's box at the end counts as no tool, and its question goes first", () => {
+    const box = (input: Record<string, unknown>) => event('PostToolUse', { tool_name: WRAP_UP_TOOL, tool_input: input });
+    assert.deepEqual(ending(turn(blocked(), tool(), tool(), tool(), box({ recap: 'Not pushed.' }))), WAITS);
+    assert.deepEqual(ending(turn(blocked(), box({ ask: 'Do you push it?' }))), ['waiting', 'question']);
+  });
+
+  test('a turn stopped or ended at an error says that instead, also in the next turn', () => {
+    for (const end of [event('Interrupt', { source: 'user' }), event('StopFailure', { error: 'server_error' })]) {
+      const board = turn(blocked(), end);
+      assert.deepEqual(ending(board), DONE);
+      board.apply(event('Stop'), 60);
+      assert.deepEqual(ending(board), DONE);
+    }
+  });
+
+  test('while something runs in the background the session may go on by itself, so it waits only after that', () => {
+    const board = turn(blocked(), event('Stop', { background_tasks: [{ status: 'running' }] }));
+    assert.deepEqual([...ending(board), board.view().sessions[0]!.background], [...DONE, 1]);
+    board.apply(event('Stop', { background_tasks: [{ status: 'completed' }] }), 60);
+    assert.deepEqual(ending(board), WAITS);
+  });
+});
+
 describe('a turn that ends at an error', () => {
   const ending = (board: Board) => { const s = board.view().sessions[0]!; return [s.status, s.failed, s.finishedAt, s.lastWords]; };
   const failure = (error?: unknown, more: Record<string, unknown> = {}) => event('StopFailure', { error, last_assistant_message: 'API Error: try later.', ...more });

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.19.0 – 2026-12-31
+
+A session that stopped at an action auto mode blocked waits for you, instead of looking done.
+
+- **Stopped at a blocked action.** In auto mode Claude Code's own check can block an action without asking anybody.
+  When the agent then ends its turn, the session stands under "Waiting for you" as "Blocked: Bash", with its last
+  words, until your next prompt; a tap opens it in the app. Three more tools at most may have run in between, as agents
+  often look something up or take a note before they give up. It does not count when the same call ran after all, when you
+  answered a question since, or while something still runs in the background.
+- **Display only.** The action cannot be allowed from there, and the hook is still answered empty. What was blocked stays
+  in the hub's memory and is not shown; only the tool's name is.
+- **Fixed:** what auto mode blocked for a subagent stood in the session's details as if it were the session's own.
+
+No new hooks: `stellwerk hooks install` has nothing to do.
+
 ## 0.18.0 – 2026-12-31
 
 Stellwerk on macOS and Linux: the hub, the display and the hooks of Claude Code and Codex, set up by hand.

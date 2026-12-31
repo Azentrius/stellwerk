@@ -151,6 +151,33 @@ test('a turn that ends at an error: an empty answer, its kind and message on the
   assert.doesNotMatch(lines.join('\n'), /secret|violet/);
 });
 
+test('a blocked action gets an empty answer, waits on the display once the turn stops at it, and what it was stays in memory', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-blocked-'));
+  const sessionsFile = path.join(dir, 'sessions.json');
+  const auditFile = path.join(dir, 'audit.jsonl');
+  const lines: string[] = [];
+  const { hub, port } = await startTestHub({ sessionsFile, auditFile, log: (line) => lines.push(line) });
+  const screen = await display(port);
+  await hook(port, { hook_event_name: 'UserPromptSubmit' }).reply;
+  // As the documentation has it. The answer could tell the agent to try again; nobody decides that here.
+  const denied = { hook_event_name: 'PermissionDenied', tool_name: 'Bash', tool_input: { command: 'secret command' }, tool_use_id: 't1', reason: '[secret rule]' };
+  const reply = await hook(port, denied).reply;
+  assert.deepEqual([reply.status, reply.body], [200, '']);
+  await hook(port, { hook_event_name: 'Stop' }).reply;
+  const state = await screen.state((s) => s.sessions[0]?.status === 'waiting');
+  assert.deepEqual([state.sessions[0]!.waitingFor, state.sessions[0]!.denied?.name], ['blocked', 'Bash']);
+  // An input of another kind than documented does not lose the event.
+  await hook(port, { hook_event_name: 'UserPromptSubmit' }).reply;
+  assert.equal((await hook(port, { ...denied, tool_name: 'Edit', tool_input: 'secret text' }).reply).status, 200);
+  await hook(port, { hook_event_name: 'Stop' }).reply;
+  await screen.state((s) => s.sessions[0]?.status === 'waiting' && s.sessions[0].denied?.name === 'Edit');
+  screen.close();
+  await hub.close();
+  assert.doesNotMatch(JSON.stringify([state, hub.board.view()]), /secret/);
+  for (const name of fs.readdirSync(dir)) assert.doesNotMatch(fs.readFileSync(path.join(dir, name), 'utf8'), /secret/, name);
+  assert.doesNotMatch(lines.join('\n'), /secret/);
+});
+
 test('a compaction gets an empty answer, and nothing of what it is told or writes is kept', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-compact-'));
   const sessionsFile = path.join(dir, 'sessions.json');

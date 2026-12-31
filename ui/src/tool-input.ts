@@ -8,17 +8,11 @@
 
 import { el, label } from './dom.ts';
 import type { Texts } from './i18n.ts';
+import { mcpName } from './naming.ts';
 import { state } from './states.ts';
 import { hasHidden } from './visible.ts';
 
 type Input = Record<string, unknown>;
-
-/** An MCP tool's name in its parts, mcp__<server>__<tool>; null for any other tool. */
-function mcpName(tool: string): { server: string; name: string } | null {
-  if (!tool.startsWith('mcp__')) return null;
-  const [, server = '', ...rest] = tool.split('__');
-  return { server, name: rest.join('__') };
-}
 
 /**
  * Which tool is asked for, complete and once: "Tool Bash", for an MCP tool with its server. When the server goes

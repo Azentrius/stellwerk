@@ -45,8 +45,9 @@ const knownEvent = z.discriminatedUnion('hook_event_name', [
   z.object({ hook_event_name: z.literal('StopFailure'), ...common, error: extra(text(100)), last_assistant_message: extra(z.string()) }),
   // The turn was stopped: by the user, another session or the system. No Stop follows.
   z.object({ hook_event_name: z.literal('Interrupt'), ...common, source: extra(text(50)) }),
-  // The agent's own check (auto mode) turned a tool call down. Only which tool is kept.
-  z.object({ hook_event_name: z.literal('PermissionDenied'), ...common, tool_name: toolName }),
+  // The agent's own check (auto mode) turned a tool call down. Which tool is kept; its input only in memory, to
+  // recognise the same call when it runs after all. The reason is dropped here.
+  z.object({ hook_event_name: z.literal('PermissionDenied'), ...common, tool_name: toolName, tool_input: extra(toolInput) }),
   z.object({
     hook_event_name: z.literal('PermissionRequest'),
     ...common,
