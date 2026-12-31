@@ -277,15 +277,19 @@ try {
 
   // ---------- what a row leaves out, its details say ----------
   const PROMPT = 'Play through all eight levels of the harbour build in the browser, write down what does not work, what is slow and what nobody would understand without help';
-  await send(7, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, session_title: PROMPT, ...run('bypassPermissions') });
+  const STEP = 'Build the list of levels, with a word for each of them that somebody who sees the harbour for the first time understands';
+  const list = (input: Record<string, unknown>) => send(7, { hook_event_name: 'PostToolUse', tool_name: 'mcp__ccd_turn__update_plan', tool_input: input, session_title: PROMPT, ...run('bypassPermissions') });
+  await list({ items: [{ content: 'Read the notes', status: 'in_progress' }, { content: STEP, status: 'pending' }, { content: 'Test it', status: 'pending' }] });
+  await list({ advance: true });
   const prompted = () =>
-    browser.evaluate<{ box: Box; text: string; cut: boolean; details: string } | null>(`(() => {
+    browser.evaluate<{ box: Box; text: string; cut: boolean; details: string; wide: number } | null>(`(() => {
       const n = [...document.querySelectorAll('#agents .agent')].find((n) => n.querySelector('.entry__name').textContent === ${JSON.stringify(PROMPT)});
       if (!n) return null;
       const title = n.querySelector('.entry__name');
       const r = n.getBoundingClientRect();
       return { box: { top: r.top, bottom: r.top + 60, left: r.left, right: r.right }, text: n.textContent,
-        cut: title.scrollHeight > title.clientHeight + 1, details: n.querySelector('.agent__details')?.textContent ?? '' };
+        cut: title.scrollHeight > title.clientHeight + 1, details: n.querySelector('.agent__details')?.textContent ?? '',
+        wide: Math.max(0, ...[...n.querySelectorAll('.agent__details dd')].map((dd) => Math.max(dd.scrollWidth - dd.clientWidth, dd.getBoundingClientRect().right - r.right))) };
     })()`);
   let p = (await until('the session named by its prompt shows', prompted))!;
   check(p.cut && p.text === PROMPT, 'a name too long for two lines is cut; the row says nothing else');
@@ -298,6 +302,8 @@ try {
   await screenshot(browser, shots, 'details');
   check(!p.cut, 'open, it shows its whole name');
   check(/(Working|Arbeitet) · /.test(p.details) && p.details.includes('overview'), 'its details say the state in words and the project');
+  check(new RegExp(`(Step|Schritt)2 (of|von) 3 · ${STEP}`).test(p.details) && !/Last tool|Zuletzt/.test(p.details), 'the step it is at, in place of the last tool');
+  check(p.wide <= 0.5, `all of it within the row (${Math.round(p.wide)} px over)`);
   check(/Claude · Opus 5\.6 · (high|hoch)/.test(p.details) && /unchecked|ungeprüft/.test(p.details), 'and the agent with model and effort, and the mode');
   await tap(browser, (place.left + place.right) / 2, (place.top + place.bottom) / 2);
   await send(7, { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, ...run('bypassPermissions') });

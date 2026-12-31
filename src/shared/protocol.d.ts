@@ -76,6 +76,8 @@ export interface SessionView {
   failed: Failure | null;
   /** The main agent's tool that the agent's own check turned down last (Claude Code's auto mode), and when. */
   denied: { name: string; at: number } | null;
+  /** While it works: the step it is at, in the agent's own words, from the list the desktop app keeps; null without one. */
+  step: { text: string; number: number; of: number } | null;
   /** Since when its context is being compacted; null when it is not. */
   compacting: number | null;
   /** When it was compacted last, and whether by hand; null when not since the hub runs. */

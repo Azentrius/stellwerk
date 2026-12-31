@@ -609,6 +609,24 @@ try {
     'the alerts come first, the first one in view in full',
   );
   check(shown(g), 'the clock is shown, outside');
+  // Used at this pace, the model's own limit does not last until its window starts again; the others do.
+  const ends = await browser.call<Array<{ text: string; note: string | null; warns: boolean; bar: number; apart: boolean; near: boolean }>>(
+    `(list) => [...document.querySelectorAll(list + ' .plans .gauge')].map((row, i, rows) => {
+      const box = (n) => { const range = document.createRange(); range.selectNodeContents(n); return range.getBoundingClientRect(); };
+      const [name, percent, extra] = ['.gauge__label', '.gauge__percent', '.gauge__extra'].map((s) => row.querySelector(s));
+      const note = row.querySelector('.gauge__note');
+      const next = rows[i + 1]?.querySelector('.gauge__label');
+      const bar = row.querySelector('.gauge__bar').getBoundingClientRect();
+      return { text: extra.textContent, note: note?.textContent ?? null, warns: note?.querySelector('.az-label--warning svg') != null, bar: bar.width,
+        // What stands in the cells, not the cells: text can be wider than its cell.
+        apart: box(name).right <= bar.left && bar.right <= box(percent).left && box(percent).right <= box(extra).left,
+        near: !note || (box(note).top >= box(extra).bottom - 1 && (!next || box(next).top - box(note).bottom > box(note).top - box(extra).bottom)) };
+    })`,
+    STATUS.list,
+  );
+  check(ends.length === 3 && ends.every((row) => /^(until|bis) /.test(row.text)), `each limit says when it starts again (${ends.map((row) => row.text).join(', ')})`);
+  check(ends[0]!.note === null && ends[1]!.note === null && /^(runs out|reicht nur bis) \S+$/.test(ends[2]!.note ?? '') && ends[2]!.warns, `only one that does not last says until when, with the warning triangle (${ends[2]!.note})`);
+  check(ends.every((row, i) => row.apart && row.near && row.bar >= (i < 2 ? 60 : 32)), `nothing stands over anything else, with room for the bars (${ends.map((row) => Math.round(row.bar)).join(', ')} px)`);
   const statusByWheel = await scrollWith(browser, STATUS, wheel(browser, 120), 'end');
   g = statusByWheel.g;
   await screenshot(browser, shots, 'status-bottom');

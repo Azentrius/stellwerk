@@ -167,7 +167,9 @@ function agentDetails(session: SessionView, newlyDone: boolean, now: number, tex
   if (session.background > 0) row(texts.details.background, texts.details.stillRunning(session.background));
   if (session.stopped) row(texts.details.lastTurn, texts.details.stoppedBy[session.stopped]);
   if (session.denied) row(texts.details.denied, `${session.denied.name} · ${ago(now - session.denied.at, texts)}`);
-  row(texts.details.lastTool, session.lastTool ? `${session.lastTool.name} · ${ago(now - session.lastTool.at, texts)}` : texts.details.none);
+  // Where the agent keeps a list, its step says more than the last tool.
+  if (session.step) row(texts.details.step, session.step.of > 1 ? texts.details.stepOf(session.step.number, session.step.of, session.step.text) : session.step.text);
+  else row(texts.details.lastTool, session.lastTool ? `${session.lastTool.name} · ${ago(now - session.lastTool.at, texts)}` : texts.details.none);
   row(texts.details.folder, session.cwd, true);
   row(texts.details.session, session.id.slice(0, 8), true);
   return list;

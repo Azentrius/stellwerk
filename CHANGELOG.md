@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.20.0 – 2026-12-31
+
+Whether your plan lasts until its limits start anew, and which step a session is at.
+
+- **A forecast for the plans' limits.** When a limit does not last until its window starts again at the pace so far, a
+  note below its row says until when it does: "runs out Fri". When it lasts, nothing changes. A model's own limit
+  ("Fable") then shows too, also below 80 %. It is a hint and names the day, not the hour, for a week; it waits until a
+  fifth of the window has passed. Nothing new is asked for: it is reckoned from the values the display had already.
+- **The step a session is at.** Agents in the Claude desktop app keep a list of steps for their turn. A session's details
+  now say where it is, "2 of 4 · Skip a broken file and note it", in place of the last tool. Sessions without a list
+  (Codex, Claude Code in a terminal) go on naming the last tool.
+- **Kept in memory only.** The steps are the agent's own words, at most 120 characters each. They are in no file and no
+  log; whoever sees the display can read them.
+
+No new hooks: `stellwerk hooks install` has nothing to do.
+
 ## 0.19.0 – 2026-12-31
 
 A session that stopped at an action auto mode blocked waits for you, instead of looking done.

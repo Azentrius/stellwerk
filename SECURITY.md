@@ -154,6 +154,10 @@ reachable only from the machine it runs on and only by the display it serves:
   hook) the hub keeps the last one or two sentences, at most 300 characters,
   for the display, and only in memory: never in a file or a log; they go with
   the session's next prompt, and whoever sees the display can read them;
+- of the list of steps an agent keeps in the Claude desktop app (the input of
+  its tool `mcp__ccd_turn__update_plan`) the hub keeps the steps in the same
+  way, at most 120 characters each, and sends the display the one the session
+  is at while it works; the hook gets the empty answer all others get;
 - of what tools return, the hub looks only at the desktop app's answer to
   `get_usage` in a `PostToolUse` hook and keeps only the plan's limits from it;
 - for the names of Codex sessions the hub reads Codex' session index
@@ -166,8 +170,8 @@ reachable only from the machine it runs on and only by the display it serves:
   counts;
 - for the display after a restart, the hub keeps the sessions it shows in
   its file `sessions.json`: id, folder, title, project, how full the context
-  is and the last activity; never a prompt, a question, the agent's last words,
-  an error, a tool's input or a request, and a request never comes back after a restart;
+  is and the last activity; never a prompt, a question, the agent's last words
+  or its steps, an error, a tool's input or a request, and a request never comes back after a restart;
 - Codex events reach the hub through Stellwerk's forwarder, which Codex runs
   as a command hook: it derives the hook token from the token file, posts to
   `127.0.0.1` only, prints only the hub's answer and ends at once without a

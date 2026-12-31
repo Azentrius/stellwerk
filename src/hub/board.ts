@@ -20,6 +20,7 @@ import { isOther, type HookEvent, type PermissionRequestEvent } from './hook-inp
 import { lastWords } from './last-words.ts';
 import { APP_SESSION, sessionLink } from './links.ts';
 import { QUESTION_TOOL, sameAnswers } from './questions.ts';
+import { STEPS_TOOL, stepsAfter, type Steps } from './steps.ts';
 
 /** Ended sessions disappear after this time. */
 export const ENDED_VISIBLE_MS = 10 * 60_000;
@@ -205,6 +206,12 @@ interface Session {
    * when that is over (countSinceBlock).
    */
   blocked: { inputKey: string | null; tools: number } | null;
+  /**
+   * The steps the main agent keeps in the desktop app (steps.ts). A list outlasts the turn, as an agent woken by a
+   * background task goes on with it; it is `current` again once the agent touched it in the new turn. In memory
+   * only: never in snapshot().
+   */
+  steps: { list: Steps; current: boolean } | null;
   /** Since when its context is being compacted: until PostCompact or anything else the main agent reports. */
   compacting: number | null;
   /** The last compaction that came to its end. */
@@ -368,7 +375,10 @@ export class Board {
     if (name === 'UserPromptSubmit' || name === 'Stop' || failed || name === 'Interrupt' || name === 'SessionEnd') {
       session.subagentAppRequests.clear();
       session.allowedHere = session.allowedHere.filter((r) => r.agentId !== null && name !== 'SessionEnd');
-      if (agentId === null) session.asked = [];
+      if (agentId === null) {
+        session.asked = [];
+        if (session.steps) session.steps = { ...session.steps, current: false };
+      }
     } else if (agentId !== null && name === 'SubagentStop') {
       session.allowedHere = session.allowedHere.filter((r) => r.agentId !== agentId);
       session.asked = session.asked.filter((q) => q.agentId !== agentId);
@@ -451,6 +461,10 @@ export class Board {
         if (event.hook_event_name === 'PostToolUse' && event.tool_name === WRAP_UP_TOOL && agentId === null) {
           session.wrapUp = wrapUpOf(event.tool_input);
         }
+        if (event.hook_event_name === 'PostToolUse' && event.tool_name === STEPS_TOOL && agentId === null) {
+          const list = stepsAfter(session.steps?.list ?? null, event.tool_input);
+          session.steps = list && { list, current: true };
+        }
         if (event.hook_event_name === 'PostToolUse' && ASYNC_QUESTION_TOOLS.has(event.tool_name) && agentId === null) {
           session.openQuestion = { question: firstQuestion(event.tool_input), since: now };
         }
@@ -513,6 +527,7 @@ export class Board {
         session.subagents.clear();
         session.wrapUp = null;
         session.openQuestion = null;
+        session.steps = null;
         return this.settleWhere((p) => p.sessionId === session.id, 'aborted', now);
 
       default:
@@ -899,6 +914,7 @@ export class Board {
           stopped: s.stopped,
           failed: s.failed,
           denied: s.denied,
+          step: stepOf(s),
           compacting: s.compacting,
           compacted: s.compacted,
           subagents: s.subagents.size,
@@ -1092,6 +1108,7 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     failed: null,
     denied: null,
     blocked: null,
+    steps: null,
     compacting: null,
     compacted: null,
     subagents: new Set(),
@@ -1102,6 +1119,13 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     lastActivity: now,
     endedAt: null,
   };
+}
+
+/** The step the session is at, while it works. */
+function stepOf(session: Session): SessionView['step'] {
+  if (session.base !== 'working' || !session.steps?.current) return null;
+  const { items, current } = session.steps.list;
+  return current === null ? null : { text: items[current]!.text, number: current + 1, of: items.length };
 }
 
 /** How the main agent runs, as far as its event says: model, effort, mode and the model's window. */

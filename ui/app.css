@@ -523,6 +523,8 @@ button { font: inherit; }
 .gauge__fill { display: block; height: 100%; background: var(--text-subtle); transform-origin: left center; transform: scaleX(0); }
 .gauge__percent, .gauge__extra { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gauge__percent { min-width: 2.6rem; }
+/* Below its row and nearer to it than to the next: until when a limit lasts. */
+.gauge__note { grid-column: 1 / -1; margin-block-start: calc(-1 * var(--sp-xs)); text-align: end; }
 
 /* The Azentrius signature below everything, without a link: the display is a kiosk. */
 .col--status .az-signature { gap: var(--sp-xs) var(--sp-md); margin-block-start: var(--sp-sm); padding-block-start: var(--sp-md); font-size: 1rem; }
