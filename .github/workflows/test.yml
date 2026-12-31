@@ -11,24 +11,25 @@ permissions:
   contents: read
 
 jobs:
-  # The check main requires: green only when Windows and Linux are. The job macos shows its result next to it
-  # and does not hold up a merge while Stellwerk cannot be set up there: GitHub often has no free Mac and then
-  # ends the job after 15 minutes. It belongs into `needs` once Stellwerk runs on macOS.
+  # The check main requires: green only when all three systems are. When GitHub has no free Mac, it ends the job
+  # macos after 15 minutes without a step; the job then only needs another run.
   test:
-    needs: [windows, linux]
+    needs: [windows, linux, macos]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every required system passed
+      - name: Every system passed
         env:
           WINDOWS: ${{ needs.windows.result }}
           LINUX: ${{ needs.linux.result }}
+          MACOS: ${{ needs.macos.result }}
         run: |
-          echo "Windows: $WINDOWS, Linux: $LINUX"
-          [ "$WINDOWS" = success ] && [ "$LINUX" = success ]
+          echo "Windows: $WINDOWS, Linux: $LINUX, macOS: $MACOS"
+          [ "$WINDOWS" = success ] && [ "$LINUX" = success ] && [ "$MACOS" = success ]
 
-  # Linux and macOS: the hub, the command line and the display's sign-in (stage 7 of the roadmap, step 1).
+  # Linux and macOS: the hub, the command line, the display's sign-in and the package, set up by hand as the
+  # README says (stage 7 of the roadmap, step 1).
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -58,14 +59,36 @@ jobs:
       - name: Display sign-in in a real Edge (another local service gets nothing to decide with)
         if: success() || failure()
         run: node tools/check-browser.ts
+      # The steps of the README's section "macOS and Linux", in a home folder of their own.
+      - name: Package, install it as a user would, set it up by hand, start the hub
+        if: success() || failure()
+        shell: bash
+        run: |
+          npm run package
+          unzip -q build/stellwerk-*.zip -d "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP"/unpacked/stellwerk-*
+          npm ci --omit=dev
+          unset XDG_CONFIG_HOME XDG_STATE_HOME
+          export HOME="$RUNNER_TEMP/a home"
+          mkdir "$HOME"
+          node dist/cli.js hooks install --yes
+          node dist/cli.js codex install --yes
+          node dist/cli.js serve &
+          hub=$!
+          trap 'kill "$hub" 2> /dev/null || true' EXIT
+          for _ in $(seq 40); do curl -fso /dev/null http://127.0.0.1:4780/ && break; sleep 0.25; done
+          node "$GITHUB_WORKSPACE/tools/check-install.ts" 4780
+          # Ends with 1 when anything is left to do.
+          node dist/cli.js status
+          kill "$hub"
+          wait "$hub"
 
   macos:
     runs-on: macos-26
     timeout-minutes: 15
     steps: *portable-steps
 
-  # Windows, where Stellwerk runs today: paths, the token file's permissions, the hub on 127.0.0.1, every check
-  # of the display and the package.
+  # Windows: paths, the token file's permissions, the hub on 127.0.0.1, every check of the display and the package.
   windows:
     runs-on: windows-2025
     timeout-minutes: 15

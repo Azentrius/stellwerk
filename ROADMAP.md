@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 2026-12-29. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
+As of 2026-12-31. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
 until they are decided.
 
 **Guardrails for every stage** (they keep applying):
@@ -40,12 +40,13 @@ replaces that guardrail with this one:
 Proposed on 2026-11-07, changed on 2026-12-24 after a look at what similar tools offer. Small stages that
 touch no guardrail come first; the stages that widen what the hub may do come once there is one threat
 model for them. Questions, the first part of stage 22, came earlier and are done (0.13.0): answering them is
-what the closest alternatives had and Stellwerk had not. Stage 11, which stood first, is done (0.16.0).
+what the closest alternatives had and Stellwerk had not. Stage 11, which stood first, is done (0.16.0), and so
+is the first step of stage 7 (0.18.0); its other two come once the first was tried on a real Mac and a real Linux.
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 7 – macOS and Linux, step 1 | The portable core; everything after it runs on three systems | medium |
-| 2 | 12, part 7 – Stopped at a blocked action | A session that needs you must not look done | small |
+| 1 | 12, part 7 – Stopped at a blocked action | A session that needs you must not look done | small |
+| 2 | 9, the forecast alone, and 12, part 8 – What it is doing | Says whether the plan lasts and what a session is at; display only | small |
 | 3 | 8 – Cursor, Copilot CLI and Grok Build | More agents on the same board | medium |
 | 4 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
 | 5 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
@@ -268,6 +269,13 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.18.0 – macOS and Linux, set up by hand ✅
+
+Done in 0.18.0 (see [CHANGELOG](CHANGELOG.md)): the first step of stage 7. The hub, the display and the hooks of Claude
+Code and Codex work on macOS and Linux; what starts them there is still the user, by hand.
+
+---
+
 ## 0.17.0 – The hooks' own token ✅
 
 Done in 0.17.0 (see [CHANGELOG](CHANGELOG.md)): the first part of stage 7. The hooks need no environment variable any
@@ -402,15 +410,10 @@ the real setup: a MacBook and a mini PC with Linux. The hub, the display and the
 Codex stay the same; what differs is how Stellwerk is set up around them. In three steps, each a release
 of its own:
 
-1. **A portable core.** The hooks carry a token of their own instead of taking it from an environment variable:
-   done in 0.17.0, on Windows first. Settings and files in each system's usual place
-   (`~/Library/Application Support/stellwerk` on macOS, `$XDG_CONFIG_HOME` and `$XDG_STATE_HOME` on
-   Linux): done. All files get mode 600 in a folder with mode 700, set by Node itself, so the hub needs no
-   `icacls` there; it closes what was open and does not start when it cannot: done. Links open with `open`
-   (macOS) and `xdg-open` (Linux), the link as the only argument and no shell, in the same five forms: done.
-   A closed terminal ends the hub in order: done. What is left is the command line (`hooks install`,
-   `codex install` and `status` there), the texts and the README. The `test` workflow runs on Windows, macOS
-   and Linux: done. A merge does not wait for macOS until Stellwerk can be set up there; then it does.
+1. **A portable core ✅** Done in 0.17.0 (the hooks' own token) and 0.18.0 (see [CHANGELOG](CHANGELOG.md)):
+   Stellwerk set up by hand on macOS and Linux, with its files in each system's usual place and only for their
+   user, and a merge waits for the tests on all three systems. Still to come: the acceptance on a real Mac and a
+   real Linux; so far only the machines of the `test` workflow ran it.
 2. **Start at logon and the display.** A LaunchAgent (macOS) and a systemd user unit (Linux) start the
    hub; the display opens in Chrome or Edge in kiosk mode with a profile of its own. Under Wayland an app
    cannot place its own window on a screen, so the README says how to put it there. `setup`, `status`,
@@ -422,7 +425,7 @@ of its own:
 
 To be decided: the firewall rule. On Windows it is a second layer next to the fixed address. On macOS
 and Linux a rule needs root; without it the fixed address `127.0.0.1` is the only layer, and
-`stellwerk status` says so. Claude's plan usage still needs the desktop app (see stage 3).
+`stellwerk status` says so (since 0.18.0). Claude's plan usage still needs the desktop app (see stage 3).
 
 ---
 
@@ -455,6 +458,9 @@ real app, as Codex did (stage 5).
   settings file, where Stellwerk's hooks stand. Then Grok's events would arrive at Claude Code's addresses:
   they must not show up as a Claude session, and never as a request that can be allowed. It also shows
   whether Grok's HTTP hooks could carry the hook token, which would save the forwarder.
+- **Or Grok's own session files.** PhoneBox shows Grok's sessions without any hook, from the files under
+  `~/.grok/sessions`: folder, state, model, effort and tokens. The probe compares both ways, how soon a change
+  shows and what the files leave out. Reading them would be a new source for the hub, a decision of its own.
 - **Context and costs** where transcripts or hooks carry token counts, to be probed. Cursor's hooks
   carry none.
 
@@ -476,7 +482,9 @@ Costs decided on 2026-11-03, the details are proposals; the limits' forecast pro
   of it the day's total needs attention, from 90 % it is red, as the plan usage is. Without a budget the
   total is only a number.
 - **The plans' windows.** The plan usage of stage 3 gets the time until each limit is reset and a plain
-  forecast ("at this pace the five-hour limit is reached at 15:40"). A session that stopped at a limit shows it
+  forecast ("at this pace the five-hour limit is reached at 15:40"). It is reckoned from the share used and the
+  share of the window that has passed, so it needs nothing new and can come before the costs. At the start of a
+  window, when there is too little to go by, it says nothing. A session that stopped at a limit shows it
   since 0.16.0. Background sessions use a plan as interactive ones do, so ten
   sessions use it about ten times as fast as one; the forecast makes that visible.
 
@@ -538,7 +546,7 @@ Decided on 2026-11-03 as "Errors and a stop"; done in 0.16.0 without the stop.
 Proposed on 2026-11-07, from the research of November 2026; part 2 and "not yet looked at" in part 5
 added on 2026-12-24. Today a row says *that* a session waits; these parts say what it runs with, how its
 turn ended and *why* it waits. All display only, in small releases. **Done: 1 and 2 in 0.12.0, 4 and 5 in
-0.14.0, 3 and 6 in 0.15.0. Open: 7, proposed on 2026-12-29.**
+0.14.0, 3 and 6 in 0.15.0. Open: 7, proposed on 2026-12-29, and 8, proposed on 2026-12-31.**
 
 1. **Model, effort and permission mode as chips.** ✅ From Claude Code's tool, permission and turn-end hooks
    (since 2.1.345) and Codex' events. Since 0.15.1 they stand in a session's details; only the
@@ -577,6 +585,11 @@ turn ended and *why* it waits. All display only, in small releases. **Done: 1 an
    agent's, and only when no other tool ran between the block and the end of the turn. Display only: the action
    cannot be allowed from there. First a probe, since `PermissionDenied` never came up in one: when it comes in
    the desktop app, and whether `Stop` follows it. The idea comes from T3 Code, which marks such threads "Needs you".
+8. **What it is doing right now.** One plain word for a working session, such as reads, edits, tests or searches,
+   from the kind of tool it uses, never from the tool's input. Claude Code reports a tool here only once it is done.
+   Saying it while the tool runs takes `PreToolUse`, an event that could block: it is only observed, as the
+   others below. A probe first shows what one more hook before every tool costs. The word stands in the
+   details, unless the row stays calm with it. The idea comes from PhoneBox.
 
 **How the events come.** Claude Code's `SessionStart` takes no HTTP hooks, so the parts that need it get
 a small command forwarder for Claude Code, like Codex' (called as `node "<path>"`, no `.cmd` shims). New

@@ -4,116 +4,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { HOOK_PATH, defaultPaths, type Paths } from '../src/config.ts';
+import { HOOK_PATH } from '../src/config.ts';
 import { hookToken } from '../src/hub/hub.ts';
+import { hangUp, machine } from './support/machine.ts';
 
-const CLI = path.join(import.meta.dirname, '..', 'src', 'cli.ts');
 const TOKEN = 'cd'.repeat(32);
-/**
- * Windows has no signal another process could send; there the test tells the hub over a channel of its own, which
- * must not keep the process running when the hub does not start.
- */
-const SIGNALS = `data:text/javascript,process.on('message', (name) => process.emit(name)); process.channel.unref();`;
-/** A process that has not ended by then is killed, so that a mistake fails the test instead of hanging it. */
-const LONGEST_MS = 30_000;
 const posix = process.platform === 'win32' ? { skip: 'Windows keeps permissions in another way' } : {};
 const mode = (file: string) => (fs.statSync(file).mode & 0o777).toString(8);
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const probe = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
-
-interface Hub {
-  child: ChildProcess;
-  output: () => string;
-  ended: Promise<number | null>;
-}
-
-interface Machine {
-  dir: string;
-  env: NodeJS.ProcessEnv;
-  paths: Paths;
-  port: number;
-  /** The running hub, once its console says so (else the test fails with what it said); its output so far. */
-  serve(): Promise<Hub>;
-  /** The hub that does not start: its end and what it said. */
-  refused(): Promise<{ status: number | null; output: string }>;
-}
-
-/** A computer with a home folder of its own, where Stellwerk is configured for a free port. */
-async function machine(run: (m: Machine) => Promise<void>): Promise<void> {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-serve-')));
-  const home = path.join(dir, 'home');
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    HOME: home,
-    USERPROFILE: home,
-    APPDATA: path.join(dir, 'roaming'),
-    LOCALAPPDATA: path.join(dir, 'local'),
-    XDG_CONFIG_HOME: path.join(dir, 'xdg-config'),
-    XDG_STATE_HOME: path.join(dir, 'xdg-state'),
-    CODEX_HOME: path.join(dir, 'codex'),
-  };
-  const paths = defaultPaths(env, home);
-  for (const file of Object.values(paths)) if (file !== paths.hardwareDir) assert.ok(file.startsWith(dir), `${file} is the test's own`);
-  const port = await freePort();
-  fs.mkdirSync(path.dirname(paths.configFile), { recursive: true });
-  fs.writeFileSync(paths.configFile, JSON.stringify({ port }));
-  const children: ChildProcess[] = [];
-  const start = async (): Promise<Hub & { runs: boolean }> => {
-    const child =
-      process.platform === 'win32'
-        ? spawn(process.execPath, ['--import', SIGNALS, CLI, 'serve'], { env, cwd: dir, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
-        : spawn(process.execPath, [CLI, 'serve'], { env, cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
-    children.push(child);
-    let output = '';
-    const guard = setTimeout(() => child.kill('SIGKILL'), LONGEST_MS);
-    const ended = new Promise<number | null>((resolve) => child.on('close', resolve));
-    void ended.then(() => clearTimeout(guard));
-    await new Promise<void>((resolve) => {
-      for (const stream of [child.stdout!, child.stderr!]) {
-        stream.setEncoding('utf8').on('data', (chunk: string) => {
-          output += chunk;
-          if (output.includes('Ctrl+C stops the hub.')) resolve();
-        });
-      }
-      void ended.then(() => resolve());
-    });
-    return { child, output: () => output, ended, runs: output.includes('Ctrl+C stops the hub.') };
-  };
-  const serve = async () => {
-    const hub = await start();
-    assert.ok(hub.runs, `the hub did not start: ${hub.output()}`);
-    return hub;
-  };
-  const refused = async () => {
-    const hub = await start();
-    return { status: await hub.ended, output: hub.output() };
-  };
-  try {
-    await run({ dir, env, paths, port, serve, refused });
-  } finally {
-    for (const child of children) if (child.exitCode === null) child.kill('SIGKILL');
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  }
-}
-
-/** Ends the hub as a closed terminal does. */
-function hangUp(child: ChildProcess): void {
-  if (process.platform === 'win32') child.send('SIGHUP');
-  else child.kill('SIGHUP');
-}
 
 /** A permission request as Claude Code sends it; resolves with the hub's answer. */
 function permissionRequest(port: number): Promise<{ status?: number; body: string }> {

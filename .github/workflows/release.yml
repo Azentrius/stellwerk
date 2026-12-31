@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Everything the test check runs, on Windows, where Stellwerk runs.
+  # Everything the test check runs on Windows; on macOS and Linux it ran for the pull request.
   test:
     runs-on: windows-2025
     timeout-minutes: 15

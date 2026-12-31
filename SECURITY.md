@@ -59,8 +59,9 @@ The hub can allow tool calls of AI agents: a decision on the display lets
 Claude Code run a command or change a file. That is why it is built to be
 reachable only from the machine it runs on and only by the display it serves:
 
-- it listens on `127.0.0.1` only (fixed in the code), with a firewall rule
-  that blocks the port for other machines as a second layer;
+- it listens on `127.0.0.1` only (fixed in the code); on Windows a firewall
+  rule that blocks the port for other machines is a second layer, on macOS and
+  Linux the fixed address is the only one;
 - hook requests need a bearer token and `Content-Type: application/json`;
   that token only lets a program report events: it is derived from the secret
   in the token file, and neither the secret nor the display's key follows from
@@ -72,7 +73,7 @@ reachable only from the machine it runs on and only by the display it serves:
   the secret itself, in the environment of every program you start; the hub
   still takes that until `stellwerk hooks install` ran once more;
 - the display signs in before it gets anything: a start file readable by
-  the current Windows user only posts a key derived from the hub's secret, and
+  the current user only posts a key derived from the hub's secret, and
   only the hub's answer to it carries the page token the WebSocket needs;
   the display keeps it in storage of the hub's origin (address and port),
   which other sites and ports cannot read, and sends it only in the
@@ -98,10 +99,12 @@ reachable only from the machine it runs on and only by the display it serves:
   and `/End` and fixed arguments, no shell, so that LibreHardwareMonitor runs
   while the hub runs; that task was registered by an administrator and starts
   only the program in its own folder in Program Files;
-- on macOS and Linux, where Stellwerk cannot be set up yet, its folders have
+- on macOS and Linux its folders have
   mode 700 and its files 600: the hub sees to it before it reads anything, also
   for what was there before, and does not start when it cannot (another user's
-  file, a link in the place of the token, a disk without permissions);
+  file, a link in the place of the token, a disk without permissions). Claude
+  Code's settings, which carry the hooks' token, are not Stellwerk's: when other
+  users can read them, `hooks install` says so and leaves them as they are;
 - the hub starts no programs but one: on a tap on the display it hands a link
   to the system (`explorer.exe`, on macOS `/usr/bin/open`, on Linux
   `/usr/bin/xdg-open`, with the link as its only argument and no shell in
@@ -172,7 +175,8 @@ reachable only from the machine it runs on and only by the display it serves:
   in `%LOCALAPPDATA%\stellwerk\codex`, the same in every version, so a
   permission given in Codex outlasts an update. Codex' permission covers the
   command, never what the file holds: whoever can write to your user folder
-  could change it, as before in the folder of a release;
+  could change it, as before in the folder of a release. On macOS and Linux
+  the command names node with its full path and quotes both for the shell;
 - `stellwerk update` takes a release you downloaded only if it matches the
   `SHA256SUMS` next to it, unpacks it into its own folder (refusing any file
   name that would leave it), runs `npm ci --omit=dev` there and the new

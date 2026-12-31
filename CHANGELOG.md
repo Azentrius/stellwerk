@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.18.0 – 2026-12-31
+
+Stellwerk on macOS and Linux: the hub, the display and the hooks of Claude Code and Codex, set up by hand.
+
+- **Set up by hand on macOS and Linux.** `stellwerk hooks install`, `codex install`, `serve`, `status` and the commands
+  for GitHub, Uptime Kuma and the calendars work there. The start at logon, `setup`, `update` and the hardware
+  values are for Windows so far; there those commands say the way by hand. Tested on the machines of the `test`
+  workflow, not yet in everyday use. The [README](README.md#macos-and-linux) has the steps.
+- **Files where each system keeps them,** and only for you: folders with mode 700, files with 600. The hub closes what
+  was open before and does not start when it cannot.
+- **`stellwerk status` there** names the display's start file, and warns when Claude Code's sandbox could keep the
+  hooks from the hub or when the node that Codex' hooks run is gone.
+- **Codex' hooks on macOS and Linux** name node with its full path, because apps started from the Dock or a menu often
+  do not find it otherwise. On Windows the command stays the same, so Codex asks for nothing.
+- **Links** open on macOS with `open` and on Linux with `xdg-open`, the link as the only argument, without a shell.
+- **A closed terminal ends the hub in order,** on Windows too: what it held goes back to the app, and the sessions are
+  kept.
+- **`stellwerk --help`** shows the commands of the system it runs on, with its folders.
+- **Fixed:** the forwarder of Codex did nothing, without a word, when its folder was reached through a link.
+
 ## 0.17.0 – 2026-12-29
 
 The hooks get a token of their own, which can only report. The one that can sign a display in stays in its file.

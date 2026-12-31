@@ -27,6 +27,9 @@ import {
 } from '../src/hub/context.ts';
 import {
   forwarderCommand,
+  lastingNode,
+  nodeOfCommand,
+  shellQuoted,
   forwarderState,
   isStellwerkCodexHandler,
   removeForwarder,
@@ -94,6 +97,37 @@ describe("Stellwerk's entries in Codex' hooks.json", () => {
     assert.deepEqual(hooks.PermissionRequest, [{ hooks: [{ type: 'command', command: `node ${script}`, timeout: CODEX_PERMISSION_TIMEOUT_S }] }]);
     assert.equal((hooks.SessionEnd![0]!.hooks![0] as { timeout: number }).timeout, 3, 'Codex allows at most 3 s');
     assert.equal(forwarderCommand('C:\\Users\\Jo Doe\\stellwerk\\codex\\hook.mjs'), 'node "C:\\Users\\Jo Doe\\stellwerk\\codex\\hook.mjs"');
+  });
+
+  test('on macOS and Linux node has its full path, and a shell gets both words whole', () => {
+    const mac = '/Users/jo/Library/Application Support/stellwerk/codex/hook.mjs';
+    assert.equal(forwarderCommand(mac, '/usr/local/bin/node'), `/usr/local/bin/node '${mac}'`);
+    assert.equal(shellQuoted("/home/o'neil/$(x) `y`"), "'/home/o'\\''neil/$(x) `y`'");
+    assert.equal(shellQuoted(''), "''");
+    for (const script of [mac, "/home/o'neil/stellwerk/codex/hook.mjs", '/home/jo/.local/state/stellwerk/codex/hook.mjs']) {
+      for (const node of ['/usr/bin/node', "/opt/no de's/bin/node"].map((file) => path.resolve(file))) {
+        const command = forwarderCommand(script, node);
+        assert.equal(nodeOfCommand(command, script), node, command);
+        assert.equal(nodeOfCommand(command, '/elsewhere/stellwerk/codex/hook.mjs'), null, 'another forwarder');
+        assert.equal(nodeOfCommand(`${command} --x`, script), null);
+        assert.equal(isStellwerkCodexHandler({ type: 'command', command }), true, command);
+        const added = withStellwerkCodexHooks({}, script, node);
+        assert.deepEqual(withStellwerkCodexHooks(added, script, node), added);
+        assert.deepEqual(withoutStellwerkCodexHooks(added), {});
+      }
+      assert.equal(nodeOfCommand(`node ${shellQuoted(script)}`, script), null, 'node from the PATH');
+      assert.equal(nodeOfCommand(`rm -r x; /usr/bin/node ${shellQuoted(script)}`, script), null, 'more than the one program');
+    }
+  });
+
+  test("Homebrew's node is named by the link that outlasts an upgrade, any other as it is", () => {
+    const cellar = '/opt/homebrew/Cellar/node@24/24.9.0/bin/node';
+    const links: Record<string, string> = { '/opt/homebrew/opt/node@24/bin/node': cellar };
+    const real = (file: string) => links[file] ?? file;
+    assert.equal(lastingNode(cellar, real), '/opt/homebrew/opt/node@24/bin/node');
+    assert.equal(lastingNode(cellar, (file) => file), cellar, 'a link to another version');
+    assert.equal(lastingNode(cellar, () => { throw new Error('ENOENT'); }), cellar, 'no such link');
+    for (const node of ['/usr/bin/node', '/home/jo/.nvm/versions/node/v24.9.0/bin/node']) assert.equal(lastingNode(node, real), node);
   });
 
   test('are added next to foreign hooks and removed exactly, from any folder', () => {

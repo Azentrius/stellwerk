@@ -16,7 +16,7 @@ Security problems: do not open a pull request, see SECURITY.md.
       `node tools/check-cards.ts`, `node tools/check-overview.ts`, `node tools/check-questions.ts`, `node tools/check-quiet.ts`, `node tools/check-screens.ts`
 - [ ] The display with `npm run demo` (when `ui/` changed)
 
-<!-- Anything else you tried, and on which setup (Windows version, Claude desktop app, Codex). -->
+<!-- Anything else you tried, and on which setup (system and its version, Claude desktop app, Codex). -->
 
 ## Checklist
 

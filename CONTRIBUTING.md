@@ -12,8 +12,8 @@ cd stellwerk
 npm ci
 ```
 
-- Stellwerk runs on **Windows 10 or 11** with **Node.js 24**. The unit tests also run on macOS and Linux,
-  where Stellwerk itself cannot be set up yet. The browser checks need **Microsoft Edge**.
+- Stellwerk runs on **Windows 10 or 11**, **macOS** and **Linux** with **Node.js 24**. On macOS and Linux it is set
+  up by hand so far (see the [README](README.md#macos-and-linux)). The browser checks need **Microsoft Edge**.
 - Node.js runs the TypeScript sources directly (type stripping), so the tests need no build. Imports use
   `.ts` extensions, and only erasable syntax is allowed: no enums, no namespaces, no parameter
   properties.
@@ -38,16 +38,17 @@ npm run demo                   # the display with made-up sessions: http://127.0
 The tests and checks start isolated hubs with made-up tokens in temporary folders; nothing goes online,
 and your own token, settings and audit log stay untouched. The command line runs for real, with a home
 folder of its own, against a made-up Windows that records every program instead of running it; only
-`test/windows.test.ts` reads the real Task Scheduler, and changes nothing. The checks in Edge take the
+`test/windows.test.ts` reads the real Task Scheduler, and changes nothing. The ways for macOS and Linux
+(`test/by-hand-cli.test.ts`) run on Windows too, where the command line takes itself to be on Linux. The checks in Edge take the
 system's language. When texts or places changed, run them in the other one too
 (`$env:STELLWERK_CHECK_LANG = 'en'` or `'de'`): the texts differ in width.
 
 The `test` workflow runs all of this on Windows, in English, for every pull request and on `main`,
 together with `npm audit`, the changelog section for the version and the package installed as a user
-would. On macOS and Linux it runs the unit tests and the display's sign-in. Its job `test` is green only
-when Windows and Linux are, and has to be before a merge. The job `macos` does not hold up a merge while
-Stellwerk cannot be set up there, because GitHub often has no free Mac. When it is red, look why: a job
-that GitHub cancelled without a step only needs another run.
+would. On macOS and Linux it runs the unit tests, the display's sign-in and the package set up by hand as the
+README says. Its job `test` is green only when all three systems are, and has to be before a merge. GitHub
+sometimes has no free Mac and cancels the job `macos` after 15 minutes without a step: it then only needs
+another run.
 
 ## How Stellwerk is built
 
