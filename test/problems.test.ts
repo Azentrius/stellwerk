@@ -4,15 +4,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
+import { defaultPaths } from '../src/config.ts';
+import { byHand, usage } from '../src/usage.ts';
 import type { GitHubView, HardwareView, HubView, UptimeKumaView } from '../src/shared/protocol.js';
 import { pickTexts } from '../ui/src/i18n.ts';
 import { GITHUB_OVERDUE_MS, KUMA_OVERDUE_MS, githubLine, hardwareDueLine, hardwareLine, newReleaseLine, rawLogLine, rejectedLine, splitCode, uptimeKumaLine } from '../ui/src/states.ts';
 
-const ROOT = path.join(import.meta.dirname, '..');
-const cli = fs.readFileSync(path.join(ROOT, 'src', 'cli.ts'), 'utf8');
+const paths = defaultPaths({}, '/home/dev', 'linux');
 const languages = ['en', 'de'].map((lang) => pickTexts([lang]).texts);
 const en = languages[0]!;
 
@@ -39,12 +38,14 @@ test('every problem has a fix in both languages, as a whole sentence', () => {
   }
 });
 
-test('every command named in a fix is one the command line knows', () => {
+test('every command named in a fix is one the command line knows, or says the way without it', () => {
   for (const texts of languages) {
     for (const fix of fixes(texts)) {
       for (const part of splitCode(fix).filter((p) => p.code && p.text.startsWith('stellwerk '))) {
         const command = part.text.split(' ').slice(0, 3).join(' ');
-        assert.ok(cli.includes(`  ${command}`), `${command} is in the usage`);
+        assert.ok(usage('1.2.3', 'win32', paths).includes(`  ${command}`), `${command} is in the usage`);
+        const elsewhere = usage('1.2.3', 'linux', paths).includes(`  ${command}`) || byHand(command.split(' ')[1], paths) !== null;
+        assert.ok(elsewhere, `${command} is there on macOS and Linux, or says the way by hand`);
       }
     }
   }

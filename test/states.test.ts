@@ -145,7 +145,7 @@ test('the hub: connected says nothing, disconnected is an error that says how to
   assert.equal(hubState(true, en), null);
   assert.deepEqual(hubState(false, en), {
     title: 'Hub disconnected, reconnecting',
-    fix: 'If it does not come back, start the task "Stellwerk hub" and reload the display.',
+    fix: 'If it does not come back, start it again: `stellwerk restart` on Windows, `stellwerk serve` on macOS and Linux. Then reload the display.',
   });
 });
 

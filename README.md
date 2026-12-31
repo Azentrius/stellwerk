@@ -131,11 +131,11 @@ requests right there. Like a dispatcher who sees every train on the track diagra
 
 ## Requirements
 
-- Windows 10 or 11
+- Windows 10 or 11. On macOS and Linux Stellwerk is set up by hand so far, see [macOS and Linux](#macos-and-linux)
 - Node.js 24 (LTS)
 - Claude Code: the Claude desktop app or the command line
 - Optional: the Codex app or its command line
-- Microsoft Edge for the display (any Chromium browser works)
+- Microsoft Edge or Chrome for the display (any Chromium browser works)
 
 ## Installation
 
@@ -143,10 +143,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.17.0.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.17.0.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.17.0.zip -DestinationPath .
-cd stellwerk-0.17.0
+(Get-FileHash stellwerk-0.18.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.18.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.18.0.zip -DestinationPath .
+cd stellwerk-0.18.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -201,7 +201,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.17.0.zip
+stellwerk update stellwerk-0.18.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -227,7 +227,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.17.0"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.18.0"
 npm link
 ```
 
@@ -239,6 +239,55 @@ Do the `npm link` after each update: the next one removes this folder, and a lin
 
 With a GitHub token set up (see below), the status column says when a newer release is out: the hub asks
 `api.github.com` at its start and every six hours for the newest release of `Azentrius/stellwerk`.
+
+## macOS and Linux
+
+Since 0.18.0 the hub, the display and the hooks work on macOS and Linux too, set up by hand. Tested so far on the
+machines of the `test` workflow (macOS 26, Ubuntu 24.04), not yet in everyday use: tell us what you find.
+
+Download `stellwerk-VERSION.zip` and `SHA256SUMS` of a [release](https://github.com/Azentrius/stellwerk/releases),
+then in a terminal:
+
+```sh
+shasum -a 256 -c SHA256SUMS
+unzip stellwerk-0.18.0.zip
+cd stellwerk-0.18.0
+npm ci --omit=dev
+npm link                    # makes the command `stellwerk` available; may need sudo
+stellwerk hooks install     # Claude Code
+stellwerk codex install     # Codex, if you use it; then allow the hooks there, once
+stellwerk serve             # in a terminal that stays open
+```
+
+`serve` names the display's start file. Open it in Chrome or Edge, move the window to the second screen and make it
+full screen. `stellwerk status` says how it stands and what is left to do.
+
+- **Your folders.** Where this README says `%APPDATA%\stellwerk` and `%LOCALAPPDATA%\stellwerk`, it is here:
+
+  | System | Configuration | Everything else |
+  |---|---|---|
+  | macOS | `~/Library/Application Support/stellwerk` | the same folder |
+  | Linux | `~/.config/stellwerk` (or in `$XDG_CONFIG_HOME`) | `~/.local/state/stellwerk` (or in `$XDG_STATE_HOME`) |
+
+  Only you can open them: folders have mode 700, files 600. The hub closes what was open before and says so, and
+  it does not start when it cannot. Claude Code and Codex keep their own files in `~/.claude` and `~/.codex`.
+- **On Linux take a browser from a package, not a snap.** A browser installed as a snap (Ubuntu's Chromium, for
+  example) must not read hidden folders, and the start file lies in one.
+- **Claude Code's sandbox.** When it is on (`sandbox.enabled`), add `127.0.0.1` to `sandbox.network.allowedDomains`
+  in Claude Code's settings, as its documentation asks for HTTP hooks. `stellwerk status` says so when it is missing.
+- **Codex' hooks name node with its full path,** because apps started from the Dock or a menu often do not find it
+  otherwise. When you remove that node (say, an old version of nvm), `stellwerk status` says so; run
+  `stellwerk codex install` then and allow the hooks in Codex again.
+- **No firewall rule.** The hub listens on `127.0.0.1` only, which other computers cannot reach; here that is the
+  only layer.
+- **To update,** unpack the new release, run `npm ci --omit=dev` and `npm link` in its folder, end the hub with
+  Ctrl+C and start it again.
+- **To remove it,** end the hub, then run `stellwerk hooks uninstall`, `stellwerk codex uninstall` and
+  `npm rm -g stellwerk`, and delete the folders above.
+
+Only on Windows so far: `setup`, `teardown`, `start`, `stop`, `restart`, `update`, the start at logon (`autostart`)
+and the hardware values. Each of these commands says the way by hand.
+The [roadmap](ROADMAP.md#stage-7--macos-and-linux) has what comes next.
 
 ## Start with Windows
 
@@ -481,7 +530,7 @@ stellwerk codex install
 
 It shows what it adds to `%USERPROFILE%\.codex\hooks.json` and asks first: for each Codex event a
 command hook that runs Stellwerk's forwarder (`node %LOCALAPPDATA%\stellwerk\codex\hook.mjs`, with the
-folder written out). Then restart the Codex app and allow the new hooks: the hook symbol in its input
+folder written out; on macOS and Linux node too has its full path). Then restart the Codex app and allow the new hooks: the hook symbol in its input
 field opens "Review hooks"; in Codex' command line it is `/hooks`. Codex runs hooks only after that, and
 says nothing about those it leaves out. If no Codex session shows up on the display, look there first:
 `stellwerk status` cannot see what was allowed in Codex.
@@ -628,7 +677,8 @@ hooks carried the secret itself, in the user environment variable `STELLWERK_TOK
 got; `stellwerk hooks install` removes it. The hub still takes such hooks until then.
 
 To renew both, stop Stellwerk, delete the token file, start it and set the hooks up again (`stellwerk stop`,
-`Remove-Item "$env:LOCALAPPDATA\stellwerk\token"`, `stellwerk start`, `stellwerk hooks install`).
+`Remove-Item "$env:LOCALAPPDATA\stellwerk\token"`, `stellwerk start`, `stellwerk hooks install`). On macOS and Linux
+end the hub with Ctrl+C, delete `token` in [its folder](#macos-and-linux), and use `stellwerk serve` to start it.
 
 ## Configuration
 
@@ -667,6 +717,8 @@ Restart the hub after a change.
 
 ## Files
 
+The places on Windows; [macOS and Linux](#macos-and-linux) have the same files in folders of their own.
+
 | Path | What |
 |---|---|
 | `%APPDATA%\stellwerk\config.json` | Configuration |
@@ -694,8 +746,8 @@ Restart the hub after a change.
 
 ## Safety
 
-- The hub listens on `127.0.0.1` only; the address is fixed in the code. The firewall rule is a second
-  layer.
+- The hub listens on `127.0.0.1` only; the address is fixed in the code. On Windows a firewall rule is a second
+  layer; on macOS and Linux there is none.
 - Hook requests need the hooks' own token, which is good for nothing else (see [The hooks](#the-hooks)), and
   `Content-Type: application/json` (otherwise 401 and 415). The content
   type makes a browser ask first (CORS preflight), which the hub never answers, so no web page can post
@@ -717,10 +769,10 @@ Restart the hub after a change.
   question whose form the hub does not know completely gets no card.
 - Nothing is allowed automatically: no rules, no "always allow". A question of an MCP server
   (`Elicitation`) the hub never answers; the app asks you itself.
-- The hub starts no programs, except that `serve` runs `icacls` (fixed arguments, no shell) when it
+- The hub starts no programs, except that on Windows `serve` runs `icacls` (fixed arguments, no shell) when it
   creates the token file or writes the display's start file, so that only your Windows account can read
-  them, and that a tap on the display can have it open a link with the Windows shell (`explorer.exe` with
-  the link as its only argument, no shell). The display only names what to open; the hub builds the link
+  them, and that a tap on the display can have it open a link with the system (`explorer.exe`, on macOS
+  `/usr/bin/open`, on Linux `/usr/bin/xdg-open`, with the link as its only argument, no shell). The display only names what to open; the hub builds the link
   from what it shows and opens only five forms: `claude://claude.ai/epitaxy/local_…` (a session of the
   desktop app), `codex://threads/<id>` (a Codex chat), `https://github.com/<owner>/<repo>/pull/<n>` (a
   pull request it lists), `https://github.com/<owner>/<repo>/issues/<n>` (an issue it lists) and
@@ -781,7 +833,7 @@ once a minute per reason and never with the token:
 | `hook request with a wrong token (401)` | The token file was renewed: run `stellwerk hooks install` again. |
 | `request with the Host header … (403)` | Open the display at `http://127.0.0.1:4780` or `http://localhost:4780`, not under another name. |
 | `display sign-in with a wrong key` | The token changed since the start file was opened: start the hub, then the display again. |
-| `display connection without the right page token` | Open the display with its start file (`%LOCALAPPDATA%\stellwerk\display.html`), or start the task "Stellwerk display" again. |
+| `display connection without the right page token` | Open the display with its start file (`stellwerk status` says where it is); on Windows `stellwerk restart` opens it too. |
 
 If the console stays silent, Claude Code sends nothing: check that the hooks are in
 `%USERPROFILE%\.claude\settings.json` and that the session was started after `stellwerk hooks install`.
@@ -797,6 +849,8 @@ prompts and code, so turn it off and delete `debug-raw.jsonl` when you are done.
 
 ## Known limits
 
+- On macOS and Linux Stellwerk is set up and started by hand, and the hardware values are missing
+  (see [macOS and Linux](#macos-and-linux)).
 - Plan usage of Claude comes only through the desktop app: its tool `get_usage` is what reports the
   limits. Claude Code in a terminal without the desktop app has no such tool.
 - The built-in browser's cards that ask to allow a site fire no permission request, so they do not show
@@ -812,7 +866,7 @@ prompts and code, so turn it off and delete `debug-raw.jsonl` when you are done.
 
 ## Uninstall
 
-In one go, the counterpart of `stellwerk setup`:
+On macOS and Linux see [there](#macos-and-linux). On Windows in one go, the counterpart of `stellwerk setup`:
 
 ```powershell
 stellwerk teardown

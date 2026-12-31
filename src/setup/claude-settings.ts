@@ -1,4 +1,4 @@
-// Stellwerk's entries in Claude Code's settings (%USERPROFILE%\.claude\settings.json): adding them,
+// Stellwerk's entries in Claude Code's settings (settings.json in ~/.claude): adding them,
 // removing exactly them, and showing the difference first.
 //
 // SPDX-License-Identifier: Apache-2.0
@@ -130,6 +130,17 @@ export function withStellwerkHooks(settings: Settings, port: number, token: stri
   }
   next.hooks = hooks;
   return next;
+}
+
+/**
+ * Whether Claude Code's Bash sandbox is on without the hub's address on its list. By its documentation HTTP
+ * hooks need their host there then (macOS, Linux and WSL; Windows has no such sandbox).
+ */
+export function sandboxWithoutHub(settings: Settings): boolean {
+  const sandbox = settings.sandbox as { enabled?: unknown; network?: { allowedDomains?: unknown } | null } | null | undefined;
+  if (typeof sandbox !== 'object' || sandbox === null || sandbox.enabled !== true) return false;
+  const allowed = sandbox.network?.allowedDomains;
+  return !(Array.isArray(allowed) && allowed.includes(HOST));
 }
 
 export function formatSettings(settings: Settings): string {

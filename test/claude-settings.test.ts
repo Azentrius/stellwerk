@@ -11,6 +11,7 @@ import {
   isStellwerkHandler,
   questionHookUrl,
   lineDiff,
+  sandboxWithoutHub,
   stellwerkHooks,
   withStellwerkHooks,
   withoutStellwerkHooks,
@@ -108,6 +109,15 @@ test('only URLs of the local hook path count as Stellwerk', () => {
   assert.equal(isStellwerkHandler({ url: 'http://127.0.0.12:4780/hooks/claude-code' }), false);
   assert.equal(isStellwerkHandler({ command: 'curl http://127.0.0.1:4780/hooks/claude-code' }), false);
   assert.equal(isStellwerkHandler(null), false);
+});
+
+test("the sandbox of Claude Code is in the way only when it is on and does not list the hub", () => {
+  for (const sandbox of [undefined, null, {}, { enabled: false }, { enabled: 'true' }, { enabled: true, network: { allowedDomains: ['github.com', '127.0.0.1'] } }]) {
+    assert.equal(sandboxWithoutHub({ sandbox }), false, JSON.stringify(sandbox));
+  }
+  for (const network of [undefined, null, {}, { allowedDomains: [] }, { allowedDomains: ['localhost'] }, { allowedDomains: '127.0.0.1' }]) {
+    assert.equal(sandboxWithoutHub({ sandbox: { enabled: true, network } }), true, JSON.stringify(network));
+  }
 });
 
 test('the diff shows added and removed lines', () => {

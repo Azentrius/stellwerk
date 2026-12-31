@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Stellwerk's command line: start the hub; add and remove the hooks, the firewall rule, the start with
-// Windows, the GitHub token, the hardware monitor, Uptime Kuma's API key and the calendars.
+// Stellwerk's command line: start the hub; add and remove the hooks, the GitHub token, Uptime Kuma's API key
+// and the calendars; on Windows also the firewall rule, the start at logon and the hardware monitor.
 //
 // SPDX-License-Identifier: Apache-2.0
 
@@ -29,7 +29,10 @@ import {
   codexHooksFile,
   forwarderCommand,
   forwarderState,
+  lastingNode,
+  nodeOfCommand,
   removeForwarder,
+  shellQuoted,
   stellwerkCodexCommands,
   withStellwerkCodexHooks,
   withoutStellwerkCodexHooks,
@@ -38,6 +41,7 @@ import {
 import { checkRelease, isInside, npmOf, previousReleases, releaseDir, releaseFiles, releaseVersion } from './setup/update.ts';
 import { displayKey, displayStartPage, hookToken, startHub } from './hub/hub.ts';
 import { protectFiles } from './private-files.ts';
+import { byHand, usage } from './usage.ts';
 import {
   DISPLAY_TASK,
   HUB_TASK,
@@ -59,6 +63,7 @@ import {
   isStellwerkHandler,
   stellwerkHooks,
   lineDiff,
+  sandboxWithoutHub,
   withStellwerkHooks,
   withoutStellwerkHooks,
 } from './setup/claude-settings.ts';
@@ -120,94 +125,13 @@ const MAX_HUB_LOG_BYTES = 1024 * 1024;
 /** How often a hub started with --exit-with-parent looks whether its parent still runs. */
 const PARENT_CHECK_MS = 2000;
 
+const WINDOWS = process.platform === 'win32';
+/** How the hub is started: by its task on Windows, elsewhere by hand so far. */
+const START_HUB = WINDOWS ? 'stellwerk start' : 'stellwerk serve';
+
 /** The repository root: one level above src/ (running from source) or dist/ (built). */
 const ROOT = path.join(import.meta.dirname, '..');
 const VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
-
-const USAGE = `Stellwerk ${VERSION}: a signal box for your AI agents
-
-Usage:
-  stellwerk serve [--debug-raw] [--simulate-hang] [--log-file <file>] [--exit-with-parent]
-      Start the hub on ${HOST}. Then open the display with its start file, which only
-      you can read: %LOCALAPPDATA%\\stellwerk\\display.html
-  stellwerk setup [--yes] [--screen <number>]
-      Set Stellwerk up in one go, each step asking first: Claude Code's hooks, the start with Windows,
-      Codex' hooks (when Codex is used here), and as administrator the firewall rule and
-      LibreHardwareMonitor (without administrator rights it names those two commands); then it starts
-      Stellwerk and says how it stands.
-  stellwerk teardown [--yes]
-      Remove Stellwerk in one go, each step asking first: it stops Stellwerk, removes the start with
-      Windows and the hooks of Claude Code and Codex, the GitHub token, the API key of Uptime Kuma and
-      the calendars only if you say so (never with --yes), and as administrator LibreHardwareMonitor and the firewall
-      rule (without administrator rights it names those commands). Settings, the hook token, the audit
-      log and the releases stay; it names the command that removes them.
-  stellwerk status
-      What runs and what is set up: the hub and the release its task starts, the display,
-      LibreHardwareMonitor, the hooks of Claude Code and Codex. Changes nothing; ends with 1 when
-      something needs doing, and says what.
-  stellwerk start
-  stellwerk stop
-  stellwerk restart
-      Start or stop Stellwerk through its logon tasks: the hub (which runs LibreHardwareMonitor while it
-      runs, when it is set up) and the display; restart does both, the hub again from its task.
-  stellwerk hooks install [--yes] [--settings <file>]
-      Add Stellwerk's hooks to Claude Code's settings, with a token that can only report events.
-  stellwerk hooks uninstall [--yes] [--settings <file>]
-      Remove exactly these hooks.
-  stellwerk install
-      Add a Windows Firewall rule that blocks the port for other machines (as administrator).
-  stellwerk uninstall
-      Remove that rule (as administrator).
-  stellwerk autostart install [--yes] [--screen <number>]
-      Start the hub (without a window) and the display (full screen on the 1920x720 screen,
-      or the one given) at logon, through two Task Scheduler tasks.
-  stellwerk autostart uninstall [--yes]
-      Remove these tasks.
-  stellwerk github token [--owner <name>]
-      Show the owner's open pull requests: asks for a read-only fine-grained token
-      (input hidden), tries it once against api.github.com and keeps it for the hub.
-  stellwerk github remove
-      Forget the GitHub token; the hub then opens no connection to GitHub.
-  stellwerk kuma key [--url <address>]
-      Show Uptime Kuma's monitors: asks for an API key of Uptime Kuma (input hidden), tries it
-      once against the address's /metrics and keeps both for the hub.
-  stellwerk kuma remove
-      Forget the API key; the hub then opens no connection to Uptime Kuma.
-  stellwerk calendar add <name> [--user <user>]
-      Show a calendar or task list on the display's second page: asks for its link for subscribing
-      (iCalendar, https or webcal; input hidden), with --user also for an app password (a Nextcloud
-      list), tries it once and keeps it for the hub, readable by you only.
-  stellwerk calendar remove <name>
-      Forget that calendar.
-  stellwerk calendar list
-      The calendars set up, by name and host; never their links.
-  stellwerk hardware install [--yes]
-      Show processor, graphics card and memory: set up LibreHardwareMonitor ${LHM_VERSION} from its
-      official release (checked by SHA-256) with a password, a firewall rule and a logon task
-      (as administrator).
-  stellwerk hardware uninstall [--yes]
-      Remove it again (as administrator).
-  stellwerk codex install [--yes]
-      Show the Codex app's sessions and approvals too: add Stellwerk's hooks to Codex' hooks.json and
-      the forwarder they run to %LOCALAPPDATA%\\stellwerk\\codex. Then restart the Codex app and allow
-      the hooks there, once: updates leave them as they are.
-  stellwerk codex uninstall [--yes]
-      Remove exactly these hooks and the forwarder.
-  stellwerk raw-log delete
-      Delete the raw hook log (debug-raw.jsonl), which holds prompts and code.
-  stellwerk update <stellwerk-X.Y.Z.zip> [--yes] [--screen <number>] [--keep-previous]
-      Set up a downloaded release (SHA256SUMS next to it): check it against SHA256SUMS, unpack it to
-      %LOCALAPPDATA%\\stellwerk\\releases, install its dependencies there and point the logon tasks at it;
-      renew the forwarder of Codex' hooks, start the hub again from it and remove the previous releases
-      (unless --keep-previous). On its screen the display loads the new page by itself.
-      The display stays on its screen, or goes to the one given (it is then started again there);
-      when its screen is gone (or on a first setup, the 1920x720 screen cannot be told), nothing
-      changes until one is given. When Task Scheduler cannot read the display task, or Codex'
-      hooks.json cannot be read, nothing changes at all.
-
-Configuration: %APPDATA%\\stellwerk\\config.json. Every setting is described in the README,
-section "Configuration".
-`;
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -231,7 +155,9 @@ async function main(): Promise<void> {
   const [command, action] = positionals;
 
   if (values.version) return void console.log(VERSION);
-  if (values.help || !command) return void console.log(USAGE);
+  if (values.help || !command) return void console.log(usage(VERSION, process.platform, defaultPaths()));
+  const instead = WINDOWS ? null : byHand(command, defaultPaths());
+  if (instead !== null) throw new Error(instead);
   if (command === 'serve') {
     return serve(values['debug-raw'], values['simulate-hang'], values['log-file'], values['exit-with-parent']);
   }
@@ -253,7 +179,7 @@ async function main(): Promise<void> {
   if (command === 'setup') return setup(values.yes, values.screen);
   if (command === 'teardown') return teardown(values.yes);
   if (command === 'status') return status();
-  console.error(USAGE);
+  console.error(usage(VERSION, process.platform, defaultPaths()));
   process.exitCode = 2;
 }
 
@@ -282,8 +208,8 @@ async function serve(
       : null;
   const calendars = readCalendarSources(paths.calendarsFile);
   // LibreHardwareMonitor runs while the hub runs: its task (registered by `hardware install`, with administrator
-  // rights) is run and ended here, with fixed arguments.
-  const hardware = config.hardwareMonitor
+  // rights) is run and ended here, with fixed arguments. It is a program for Windows.
+  const hardware = config.hardwareMonitor && WINDOWS
     ? {
         settingsFile: path.join(paths.hardwareDir, LHM_SETTINGS_FILE),
         intervalMs: HARDWARE_INTERVAL_MS,
@@ -305,7 +231,7 @@ async function serve(
       questionHoldMs: config.questionHoldSeconds * 1000,
       scale: config.scale,
       version: VERSION,
-      hardwareDue: config.hardwareMonitor ? hardwareDue(paths.hardwareStateFile) : null,
+      hardwareDue: hardware ? hardwareDue(paths.hardwareStateFile) : null,
       sound: config.sound,
       quietAfterMs: config.quietAfterMinutes * 60_000,
       remindAfterMs: config.remindAfterSeconds * 1000,
@@ -341,7 +267,11 @@ async function serve(
   // The display signs in with this file; the address alone shows only how to open it.
   try {
     writeDisplayStart(paths.displayStartFile, displayStartPage(hub.port, displayKey(token)));
-    console.log(`Display: open ${paths.displayStartFile} (msedge --app=${pathToFileURL(paths.displayStartFile).href})`);
+    console.log(
+      WINDOWS
+        ? `Display: open ${paths.displayStartFile} (msedge --app=${pathToFileURL(paths.displayStartFile).href})`
+        : `Display: open ${paths.displayStartFile} in Chrome or Edge`,
+    );
   } catch (err) {
     console.log(`The display's start file could not be written: ${(err as Error).message}`);
   }
@@ -357,6 +287,8 @@ async function serve(
   }
   if (hardware) {
     console.log(`Hardware values from LibreHardwareMonitor on 127.0.0.1:${LHM_PORT}, every ${HARDWARE_INTERVAL_MS / 1000} s; it runs while the hub runs.`);
+  } else if (config.hardwareMonitor) {
+    console.log('hardwareMonitor is set, but the hardware values come on Windows only so far.');
   }
   if (uptimeKuma) {
     console.log(`Monitors of Uptime Kuma from ${uptimeKuma.url}/metrics, every ${config.uptimeKumaIntervalSeconds} s.`);
@@ -414,7 +346,7 @@ async function hooks(action: 'install' | 'uninstall', file: string, yes: boolean
 
   // Before 0.17.0 the token came from a user environment variable, which every program got. It goes, unless this
   // was about another file and the user's own settings still have hooks that need it.
-  const envChange = process.platform === 'win32' && getUserEnv(TOKEN_ENV) !== null && !(path.resolve(file) !== DEFAULT_SETTINGS_FILE && needsTokenEnv());
+  const envChange = WINDOWS && getUserEnv(TOKEN_ENV) !== null && !(path.resolve(file) !== DEFAULT_SETTINGS_FILE && needsTokenEnv());
 
   if (!settingsChange && !envChange) return void console.log('Nothing to change.');
   if (settingsChange) {
@@ -437,6 +369,10 @@ async function hooks(action: 'install' | 'uninstall', file: string, yes: boolean
     // The mode counts only for a new file, and not on Windows.
     fs.writeFileSync(file, after, { mode: 0o600 });
     console.log(`Written: ${file}`);
+    // Its rights stay as they are: the file is not Stellwerk's.
+    if (!WINDOWS && action === 'install' && (fs.statSync(file).mode & 0o077) !== 0) {
+      console.log(`Other users of this computer may read this file, and with it the hooks' token, which can only report events. To close it: chmod 600 ${shellQuoted(file)}`);
+    }
   }
   if (envChange) {
     setUserEnv(TOKEN_ENV, null);
@@ -610,7 +546,7 @@ async function codex(action: 'install' | 'uninstall', yes: boolean): Promise<voi
     throw new Error(`${file} does not hold a JSON object. Nothing changed.`);
   }
   const hooks = current as Record<string, unknown>;
-  const next = action === 'install' ? withStellwerkCodexHooks(hooks, script) : withoutStellwerkCodexHooks(hooks);
+  const next = action === 'install' ? withStellwerkCodexHooks(hooks, script, forwarderNode(stellwerkCodexCommands(hooks), script)) : withoutStellwerkCodexHooks(hooks);
   const after = Object.keys(next).length === 0 && action === 'uninstall' ? '' : formatSettings(next);
   // Compared by what they say: hooks that are right already are not written again, however they are laid out.
   const hooksChange = !isDeepStrictEqual(next, hooks);
@@ -645,6 +581,25 @@ async function codex(action: 'install' | 'uninstall', yes: boolean): Promise<voi
           'Updates of Stellwerk leave them as they are.'
       : 'Restart the Codex app so that the change applies.',
   );
+}
+
+/**
+ * The Node.js Codex' hooks name on macOS and Linux; null on Windows, where it comes from the PATH. One that is
+ * named there already and still runs stays: with another one Codex would ask to allow the hooks again.
+ */
+function forwarderNode(commands: string[], script: string): string | null {
+  if (WINDOWS) return null;
+  const [named, ...others] = new Set(commands.map((command) => nodeOfCommand(command, script)));
+  return named != null && others.length === 0 && isProgram(named) ? named : lastingNode(process.execPath);
+}
+
+function isProgram(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** Writes Codex' hooks.json, with a backup of the one there; an empty text removes it. */
@@ -1090,6 +1045,10 @@ async function status(): Promise<void> {
 
   await part('Hub', async () => {
     const answers = await listening(config.port);
+    if (!WINDOWS) {
+      note(answers, answers ? `Hub: answers on ${HOST}:${config.port}` : `Hub: does not answer on ${HOST}:${config.port}. Start it in a terminal that stays open: ${START_HUB}`);
+      return note(true, `Network: the hub listens on ${HOST} only, which other computers cannot reach; here that is the only layer, without a firewall rule`);
+    }
     const running = runningVersion(paths.hubLogFile);
     hubVersion = answers ? running : null;
     note(answers, answers ? `Hub: answers on ${HOST}:${config.port}${running ? `, Stellwerk ${running}` : ''}` : `Hub: does not answer on ${HOST}:${config.port}. Start it: stellwerk start`);
@@ -1102,6 +1061,10 @@ async function status(): Promise<void> {
   });
 
   await part('Display', () => {
+    const file = paths.displayStartFile;
+    if (fs.existsSync(file)) note(true, `Display: its start file is ${file}${WINDOWS ? '' : ' (open it in Chrome or Edge)'}`);
+    else note(true, 'Display: the hub writes its start file when it starts for the first time');
+    if (!WINDOWS) return;
     const state = taskState(DISPLAY_TASK);
     if (state === 'missing') return note(false, `Task "${DISPLAY_TASK}": missing. Set Stellwerk up: stellwerk autostart install`);
     const open = edgeWithProfile(paths.displayProfileDir) > 0;
@@ -1109,6 +1072,7 @@ async function status(): Promise<void> {
   });
 
   await part('Hardware', async () => {
+    if (!WINDOWS) return note(true, 'Hardware: its values come on Windows only so far');
     if (!config.hardwareMonitor) return note(true, 'Hardware: not set up (stellwerk hardware install, as administrator)');
     const state = taskState(HARDWARE_TASK);
     if (state === 'missing') return note(false, `Task "${HARDWARE_TASK}": missing. Run stellwerk hardware install as administrator`);
@@ -1134,6 +1098,9 @@ async function status(): Promise<void> {
           (group.hooks ?? []).some((h) => isStellwerkHandler(h) && !(h as { url: string }).url.endsWith(QUESTION_HOOK_PATH)),
         ),
     );
+    if (!WINDOWS && sandboxWithoutHub(settings)) {
+      note(false, `Claude Code: its sandbox is on and does not list the hub, which can keep the hooks from it. Add "${HOST}" to sandbox.network.allowedDomains in ${DEFAULT_SETTINGS_FILE}`);
+    }
     if (absent.length > 0) note(false, `Claude Code: no hook for ${absent.join(', ')} yet, new in this version. Run stellwerk hooks install`);
     const asks = (handlers as Array<{ url?: string }>).some((h) => h.url?.endsWith(QUESTION_HOOK_PATH));
     if (!asks) note(false, 'Claude Code: no hook for questions yet, so they can be answered only in the app. Run stellwerk hooks install');
@@ -1144,24 +1111,26 @@ async function status(): Promise<void> {
       return note(false, `Claude Code: the hub is ${hubVersion}, older than this command (${VERSION}). Run stellwerk update first, then stellwerk hooks install`);
     }
     const secret = readToken(paths.tokenFile);
-    if (secret === null) return note(false, 'Claude Code: there is no token yet. Start the hub once (stellwerk start), then run stellwerk hooks install');
+    if (secret === null) return note(false, `Claude Code: there is no token yet. Start the hub once (${START_HUB}), then run stellwerk hooks install`);
     const carried = handlers.map((h) => h.headers?.Authorization ?? '');
     const own = carried.every((value) => value === `Bearer ${hookToken(secret)}`);
     if (own) note(true, 'Claude Code: the hooks carry their own token, which can only report');
     else if (carried.some((value) => value.includes(TOKEN_ENV))) note(false, `Claude Code: the hooks take the token from ${TOKEN_ENV}, which every program gets. Run stellwerk hooks install`);
     else note(false, "Claude Code: the hooks carry another token than the hub's. Run stellwerk hooks install");
-    if (own && getUserEnv(TOKEN_ENV) !== null) note(false, `Claude Code: ${TOKEN_ENV} is still set and no longer needed. Run stellwerk hooks install`);
+    if (own && WINDOWS && getUserEnv(TOKEN_ENV) !== null) note(false, `Claude Code: ${TOKEN_ENV} is still set and no longer needed. Run stellwerk hooks install`);
   });
 
   await part('Codex', () => {
     const commands = codexCommands(codexHooksFile(paths.codexHome));
     if (commands.length === 0) return note(true, 'Codex: no Stellwerk hooks (stellwerk codex install, if you use Codex)');
     const script = paths.codexForwarderFile;
-    const elsewhere = commands.find((command) => command !== forwarderCommand(script));
+    const elsewhere = commands.find((command) => (WINDOWS ? command !== forwarderCommand(script) : nodeOfCommand(command, script) === null));
     if (elsewhere !== undefined) {
       const release = releaseOf(elsewhere);
       return note(false, `Codex: the hooks run ${release ? `the forwarder of ${release}` : 'another forwarder'}, not ${script}. Run stellwerk codex install`);
     }
+    const gone = WINDOWS ? undefined : commands.map((command) => nodeOfCommand(command, script)).find((node) => node !== null && !isProgram(node));
+    if (gone !== undefined) return note(false, `Codex: the hooks run with ${gone}, which is not there any more. Run stellwerk codex install, then allow the hooks in Codex again`);
     // The newer of the hub's version and this one decides: npm link may still be on the version before. A hub
     // of an older version takes the newer forwarder's events as well, unless it is from before 0.17.0: it does
     // not know the hooks' own token and needs the forwarder of its time.
