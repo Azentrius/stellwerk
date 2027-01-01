@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 2026-12-31. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
+As of 2027-01-02. Each stage is useful on its own and brings its own tests. Stages after 1 are proposals
 until they are decided.
 
 **Guardrails for every stage** (they keep applying):
@@ -10,8 +10,8 @@ until they are decided.
 - **No automatic decisions:** a request is allowed or denied by a person, on the display or in the app.
 - **The hub runs nothing:** it answers requests and shows status. Its two exceptions: a tap on the
   display can have it open a session in its app, a pull request, an issue or a failing monitor in the
-  browser, through the system and only as five fixed forms of links it builds itself (since 0.7.0, the
-  monitors since 0.9.0, the issues since 0.11.0); and it runs and ends the task that runs LibreHardwareMonitor (since 0.8.0).
+  browser, through the system and only as seven fixed forms of links it builds itself (since 0.7.0, the
+  monitors since 0.9.0, the issues since 0.11.0, T3 Code since 0.21.0); and it runs and ends the task that runs LibreHardwareMonitor (since 0.8.0).
   Stage 4 changes more and gets its own security review first.
 - **No outgoing connections** unless a stage needs one for its data source, and then only to that source.
 - **Display:** only the hub's own files, strict Content Security Policy, nothing inline, hook data as text
@@ -269,6 +269,15 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.21.0 – Sessions of T3 Code ✅
+
+Done in 0.21.0 (see [CHANGELOG](CHANGELOG.md)): not a stage of its own, it came from using both. Claude and Codex run
+their hooks in T3 Code as well, so their sessions were on the display already, but without a word about where they run.
+Now they say it, Claude's questions from there can be answered on the display, and a tap opens the thread. A token for
+T3 Code would show its other agents and Codex' threads too, but also open every conversation in full; the hub has none.
+
+---
+
 ## 0.20.0 – Does the plan last, and which step is it at ✅
 
 Done in 0.20.0 (see [CHANGELOG](CHANGELOG.md)): the forecast of stage 9 and part 8 of stage 12, which is the first part of
@@ -445,7 +454,8 @@ and Linux a rule needs root; without it the fixed address `127.0.0.1` is the onl
 
 ## Stage 8 – Cursor, GitHub Copilot CLI and Grok Build
 
-Cursor decided on 2026-11-03, Grok Build on 2026-12-29; Copilot CLI proposed. Not planned: Gemini CLI and
+Cursor decided on 2026-11-03, Grok Build on 2026-12-29; Copilot CLI proposed. On the desktop the first two are one
+program by now: Cursor's app is called Grok Build since 2026-11-30. Only the command lines are two. Not planned: Gemini CLI and
 Antigravity. Their sessions appear next to the others, marked "Cursor", "Copilot CLI" and "Grok". All three
 run command hooks, so their events come through a forwarder, as Codex' do. Each starts with a probe of the
 real app, as Codex did (stage 5).
@@ -475,8 +485,8 @@ real app, as Codex did (stage 5).
 - **Or Grok's own session files.** PhoneBox shows Grok's sessions without any hook, from the files under
   `~/.grok/sessions`: folder, state, model, effort and tokens. The probe compares both ways, how soon a change
   shows and what the files leave out. Reading them would be a new source for the hub, a decision of its own.
-- **Context and costs** where transcripts or hooks carry token counts, to be probed. Cursor's hooks
-  carry none.
+- **Context and costs** where transcripts or hooks carry token counts, to be probed. Cursor's
+  `stop` carries some that its documentation does not mention; the probe shows what they count.
 
 ---
 

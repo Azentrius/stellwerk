@@ -194,6 +194,29 @@ describe('a question answered on the display', () => {
     screen.close();
   });
 
+  test('a question from T3 Code is answered the same way; answered there first, its card ends', async () => {
+    const { port } = await startTestHub();
+    const screen = await display(port);
+    const inT3 = { 'X-Stellwerk-App-Session': '', 'X-Stellwerk-T3-Thread': '7c9e6679-7425-40de-944b-e07fc1f90ae7', 'X-Stellwerk-Entrypoint': 't3-code' };
+    const own = post(port, QUESTION_HOOK_PATH, asks([COLOR]), inT3);
+    assert.deepEqual(await post(port, HOOK_PATH, asks([COLOR]), inT3).reply, EMPTY);
+    const card = await screen.open();
+    assert.equal(card.inT3, true);
+    assert.deepEqual(await screen.result(card.id, { type: 'decide', id: card.id, decision: 'allow' }), { type: 'decision-result', id: card.id, ok: false, reason: 'invalid' });
+    screen.send({ type: 'answer', id: card.id, choices: [[1]] });
+    const answers = { 'Which colour?': 'Blue' };
+    assert.deepEqual(JSON.parse((await own.reply).body).hookSpecificOutput.decision, { behavior: 'allow', updatedInput: { questions: [COLOR], answers } });
+    await post(port, HOOK_PATH, ran([COLOR], answers), inT3).reply;
+    await screen.outcome(card.id, 'answered');
+
+    const second = post(port, QUESTION_HOOK_PATH, asks([PARTS]), inT3);
+    const { id } = await screen.open('Which parts?');
+    await post(port, HOOK_PATH, ran([PARTS], { 'Which parts?': 'Frame' }), inT3).reply;
+    await screen.outcome(id, 'decided-in-app');
+    assert.deepEqual(await second.reply, EMPTY);
+    screen.close();
+  });
+
   test('a long question with odd spaces is answered under its own words, not the short form of the lists', async () => {
     const { port } = await startTestHub();
     const screen = await display(port);
@@ -362,6 +385,8 @@ describe('what the hook for questions does not hold', () => {
     ["a subagent's question", asks([COLOR], { agent_id: 'sub-1' })],
     ["an MCP server's tool of that name", asks([COLOR], { mcp_server: { name: 'other' } })],
     ['a session outside the desktop app', asks(), { 'X-Stellwerk-App-Session': '' }],
+    ['a thread of T3 Code of another form', asks(), { 'X-Stellwerk-App-Session': '', 'X-Stellwerk-T3-Thread': 'thread:delegated-task:1', 'X-Stellwerk-Entrypoint': 't3-code' }],
+    ['Claude Code in a terminal inside T3 Code', asks(), { 'X-Stellwerk-App-Session': '', 'X-Stellwerk-T3-Thread': '7c9e6679-7425-40de-944b-e07fc1f90ae7', 'X-Stellwerk-Entrypoint': 'cli' }],
     ['a session id that is none', asks(), { 'X-Stellwerk-App-Session': '$CLAUDE_CODE_HOST_SESSION_ID' }],
   ];
   for (const [what, body, headers] of refused) {

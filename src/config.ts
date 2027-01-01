@@ -192,6 +192,17 @@ const configSchema = z.strictObject({
     .min(10)
     .max(CODEX_PERMISSION_TIMEOUT_S - HOLD_MARGIN_S)
     .default(30),
+  /**
+   * How a tap opens a thread of T3 Code: its environment, the port of its page, and where (its desktop app or the
+   * browser). Set by `stellwerk t3code install`.
+   */
+  t3Code: z
+    .strictObject({
+      environment: z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+      port: z.number().int().min(1).max(65535),
+      open: z.enum(['app', 'browser']).default('app'),
+    })
+    .optional(),
   /** Context windows by model id, for models Stellwerk does not know (e.g. "claude-sonnet-5-5": 1000000). */
   contextWindows: z.record(z.string().min(1).max(200), z.number().int().min(1000).max(100_000_000)).default({}),
   /**

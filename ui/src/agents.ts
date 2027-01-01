@@ -18,7 +18,7 @@ import { contextPercent } from './context.ts';
 import { el, icon, stateIcon } from './dom.ts';
 import type { Texts } from './i18n.ts';
 import { meterTone } from './levels.ts';
-import { modelName, naming, providerName } from './naming.ts';
+import { appName, modelName, naming, providerName } from './naming.ts';
 import { compacts, modeState, sessionState, state, type State } from './states.ts';
 import { visible } from './visible.ts';
 import { ago, elapsed } from './time.ts';
@@ -114,7 +114,7 @@ export function renderAgents(
     item.title = fresh.title;
     item.setAttribute('aria-expanded', String(open));
     // The button stays where it is over the renders, so a press on it is not lost; what is before it is new.
-    const button = open && session.openable ? agents.items.openButton(session.id, texts.openIn(providerName(session.provider, session.terminal, texts)), agents.open) : null;
+    const button = open && session.openable ? agents.items.openButton(session.id, texts.openIn(appName(session, texts)), agents.open) : null;
     for (const child of [...item.childNodes]) if (child !== button) child.remove();
     item.prepend(...fresh.childNodes, ...(open ? [agentDetails(session, agents.isNew(session), now, texts)] : []));
     if (button && button.parentElement !== item) item.append(button);
@@ -150,7 +150,7 @@ function agentDetails(session: SessionView, newlyDone: boolean, now: number, tex
   const { shown, since } = stateOf(session, newlyDone, now, texts);
   row(texts.details.state, `${shown.text} · ${elapsed(now - since, texts)}`);
   if (session.project) row(texts.details.project, session.project);
-  const agent = [providerName(session.provider, session.terminal, texts), session.model ? modelName(session.model) : '', session.effort ? effortName(session.effort, texts) : ''];
+  const agent = [providerName(session.provider, session.terminal, texts), session.inT3 ? texts.t3Code : '', session.model ? modelName(session.model) : '', session.effort ? effortName(session.effort, texts) : ''];
   row(texts.details.agent, agent.filter(Boolean).join(' · '));
   if (session.mode) {
     const node = row(texts.details.mode, texts.modes[session.mode].long);

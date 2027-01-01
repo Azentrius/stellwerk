@@ -8,7 +8,7 @@ import type { ChecksState, Failure, SessionStatus, SessionView } from '../src/sh
 import { pickTexts } from '../ui/src/i18n.ts';
 import { ago, clock, elapsed } from '../ui/src/time.ts';
 import { ICONS } from '../ui/src/icons.ts';
-import { modelName, naming, providerName, tellApart } from '../ui/src/naming.ts';
+import { appName, modelName, naming, providerName, tellApart } from '../ui/src/naming.ts';
 import { checksState, compacts, failingFor, hubState, modeState, monitorState, sessionState, state, type State } from '../ui/src/states.ts';
 
 const languages = ['en', 'de'].map((lang) => pickTexts([lang]).texts);
@@ -224,5 +224,8 @@ test("whose agent: the provider's name, and Codex CLI for Codex' command line, w
   assert.equal(providerName('codex', false, en), 'Codex');
   assert.equal(providerName('codex', true, en), 'Codex CLI');
   assert.equal(providerName('claude', false, de), 'Claude');
+  // Where it opens: the agent's own app, or T3 Code, which runs both.
+  assert.equal(appName({ provider: 'claude', terminal: false, inT3: false }, en), 'Claude');
+  for (const provider of ['claude', 'codex'] as const) assert.equal(appName({ provider, terminal: false, inT3: true }, de), 'T3 Code');
   assert.deepEqual([en.inApp, en.inTerminal, de.inApp, de.inTerminal], ['In the app', 'In the terminal', 'In der App', 'Im Terminal']);
 });

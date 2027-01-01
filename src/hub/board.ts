@@ -18,7 +18,7 @@ import type {
 } from '../shared/protocol.js';
 import { isOther, type HookEvent, type PermissionRequestEvent } from './hook-input.ts';
 import { lastWords } from './last-words.ts';
-import { APP_SESSION, sessionLink } from './links.ts';
+import { APP_SESSION, sessionLink, T3_ID, type SessionPlace, type T3Code } from './links.ts';
 import { QUESTION_TOOL, sameAnswers } from './questions.ts';
 import { STEPS_TOOL, stepsAfter, type Steps } from './steps.ts';
 
@@ -61,6 +61,9 @@ export interface SavedSession {
   window?: ContextWindow | null;
   /** The Claude desktop app's own id of the session (`local_…`), when its hooks sent it. */
   appSession?: string | null;
+  /** It runs in T3 Code, and its thread there, when its hooks named it. */
+  inT3?: boolean;
+  t3Thread?: string | null;
   /** When the hub first saw it. */
   startedAt?: number | null;
   lastActivity: number;
@@ -224,6 +227,10 @@ interface Session {
   terminal: boolean;
   /** The Claude desktop app's own id of the session (`local_…`), from a header of its hooks; null: none sent. */
   appSession: string | null;
+  /** Runs in T3 Code: its hooks named the thread (Claude), or its transcript says so (Codex). */
+  inT3: boolean;
+  /** Its thread in T3 Code; null: not named. */
+  t3Thread: string | null;
   /** When the hub first saw it; null for one remembered without it. */
   startedAt: number | null;
   lastActivity: number;
@@ -361,6 +368,12 @@ export class Board {
   private readonly projectsAhead = new Map<string, string>();
   private requestsReceived = 0;
   lastEventAt: number | null = null;
+  /** What it takes to open a thread of T3 Code; null: not set up. */
+  private readonly t3Code: T3Code | null;
+
+  constructor(t3Code: T3Code | null = null) {
+    this.t3Code = t3Code;
+  }
 
   /** Applies a hook event other than PermissionRequest. Returns the open requests it settles. */
   apply(event: HookEvent, now: number, provider: Provider = 'claude'): Settlement[] {
@@ -685,19 +698,44 @@ export class Board {
   }
 
   /** What it takes to open a session in its app (links.ts); null for a session the board does not know. */
-  session(sessionId: string): { id: string; provider: Provider; terminal: boolean; appSession: string | null } | null {
+  session(sessionId: string): SessionPlace | null {
     const session = this.sessions.get(sessionId);
-    return session ? { id: session.id, provider: session.provider, terminal: session.terminal, appSession: session.appSession } : null;
+    if (!session) return null;
+    const { id, provider, terminal, appSession, inT3, t3Thread } = session;
+    return { id, provider, terminal, appSession, inT3, t3Thread };
   }
 
   /**
    * The Claude desktop app's own id of the session, which its hooks send along (`local_…`); anything else is
-   * left out. True when it changed.
+   * left out. True when it changed. A session that went on in the app is no longer in T3 Code.
    */
   setAppSession(sessionId: string, appSession: string): boolean {
     const session = this.sessions.get(sessionId);
-    if (!session || session.provider !== 'claude' || !APP_SESSION.test(appSession) || session.appSession === appSession) return false;
+    if (!session || session.provider !== 'claude' || !APP_SESSION.test(appSession) || (session.appSession === appSession && !session.inT3)) return false;
     session.appSession = appSession;
+    session.inT3 = false;
+    session.t3Thread = null;
+    return true;
+  }
+
+  /**
+   * T3 Code's own id of the thread a Claude session belongs to, which its hooks send along (a UUID); anything else
+   * is left out. True when it changed.
+   */
+  setT3Thread(sessionId: string, thread: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.provider !== 'claude' || !T3_ID.test(thread) || session.t3Thread === thread) return false;
+    session.appSession = null;
+    session.inT3 = true;
+    session.t3Thread = thread;
+    return true;
+  }
+
+  /** The Codex session runs in T3 Code, which does not tell its hooks the thread; true when that is new. */
+  setInT3(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.inT3) return false;
+    session.inT3 = true;
     return true;
   }
 
@@ -795,6 +833,8 @@ export class Board {
       session.context = s.context;
       session.window = s.window ?? null;
       session.appSession = s.appSession != null && APP_SESSION.test(s.appSession) ? s.appSession : null;
+      session.inT3 = s.inT3 ?? false;
+      session.t3Thread = session.inT3 && s.t3Thread != null && T3_ID.test(s.t3Thread) ? s.t3Thread : null;
       session.startedAt = s.startedAt ?? null;
       this.sessions.set(session.id, session);
       restored++;
@@ -815,6 +855,8 @@ export class Board {
         context: s.context,
         window: s.window,
         appSession: s.appSession,
+        inT3: s.inT3,
+        t3Thread: s.t3Thread,
         startedAt: s.startedAt,
         lastActivity: s.lastActivity,
       }));
@@ -920,7 +962,8 @@ export class Board {
           subagents: s.subagents.size,
           lastTool: s.lastTool,
           terminal: s.terminal,
-          openable: sessionLink(s) !== null,
+          inT3: s.inT3,
+          openable: sessionLink(s, this.t3Code) !== null,
           startedAt: s.startedAt,
           lastActivity: s.lastActivity,
           endedAt: s.endedAt,
@@ -938,6 +981,7 @@ export class Board {
         sessionId: p.sessionId,
         provider: session?.provider ?? 'claude',
         terminal: session?.terminal ?? false,
+        inT3: session?.inT3 ?? false,
         project: session?.project ?? projectName(session?.cwd ?? ''),
         title: session?.title ?? null,
         tool: p.tool,
@@ -1115,6 +1159,8 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     lastTool: null,
     terminal: false,
     appSession: null,
+    inT3: false,
+    t3Thread: null,
     startedAt: now,
     lastActivity: now,
     endedAt: null,

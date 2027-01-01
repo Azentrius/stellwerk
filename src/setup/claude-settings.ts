@@ -39,6 +39,10 @@ export function questionHookUrl(port: number): string {
  * so a tap on the display can open the session in the app. Outside the app it is not set and stays empty.
  */
 export const APP_SESSION_ENV = 'CLAUDE_CODE_HOST_SESSION_ID';
+/** T3 Code gives each Claude session it starts the id of its thread in this one (a UUID); elsewhere it stays empty. */
+export const T3_THREAD_ENV = 'T3CODE_THREAD_ID';
+/** What started Claude Code: T3 Code says "t3-code" here, which a terminal inside T3 Code does not. */
+export const ENTRYPOINT_ENV = 'CLAUDE_CODE_ENTRYPOINT';
 
 /**
  * `token` is the hooks' own (hookToken in hub.ts) and stands in the header as it is: Claude Code needs no
@@ -49,8 +53,13 @@ function handler(port: number, token: string, timeout: number, url = hookUrl(por
     type: 'http',
     url,
     timeout,
-    headers: { Authorization: `Bearer ${token}`, 'X-Stellwerk-App-Session': `$${APP_SESSION_ENV}` },
-    allowedEnvVars: [APP_SESSION_ENV],
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Stellwerk-App-Session': `$${APP_SESSION_ENV}`,
+      'X-Stellwerk-T3-Thread': `$${T3_THREAD_ENV}`,
+      'X-Stellwerk-Entrypoint': `$${ENTRYPOINT_ENV}`,
+    },
+    allowedEnvVars: [APP_SESSION_ENV, T3_THREAD_ENV, ENTRYPOINT_ENV],
   };
 }
 

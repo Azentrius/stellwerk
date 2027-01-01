@@ -296,7 +296,7 @@ export class QueueView {
     card.extra.textContent = visible(extra === project ? '' : extra);
     card.extra.hidden = card.extra.textContent === '';
     card.project.textContent = visible([providerName(card.view.provider, card.view.terminal, t), project].filter(Boolean).join(' · '));
-    card.appLabel.data = card.view.terminal ? t.inTerminal : t.inApp;
+    card.appLabel.data = card.view.terminal ? t.inTerminal : card.view.inT3 ? t.inT3 : t.inApp;
     // The mode can change while the question stands.
     if (card.questions) card.note.replaceChildren(label(answerNote(card.view.mode, t)));
     const settled = card.view.outcome !== null;

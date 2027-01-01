@@ -82,6 +82,8 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   allow in the app, or do yourself.
 - **Codex, if you like.** The sessions and approvals of the Codex app and of Codex' command line appear
   among the others, marked "Codex" and "Codex CLI" (see [Codex](#codex)).
+- **T3 Code, if you like.** The Claude and Codex sessions you run in T3 Code appear with their approvals and
+  Claude's questions as well, and a tap opens a Claude session there (see [T3 Code](#t3-code)).
 - **Plan usage.** How much of your Claude and Codex plans' limits is used, and until when a limit lasts that will
   not last until it starts anew, from local sources only (see [Plan usage](#plan-usage)).
 - **Open pull requests, if you like.** With a read-only GitHub token, the open pull requests of one
@@ -119,10 +121,10 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   something still runs in the background, and when it was stopped; the details say by whom. Sessions of
   Claude Code need the hooks of 0.12.0 for the stop (`stellwerk hooks install`).
 - **Open it where it is.** In a session's details a button opens it in its app: a session of the Claude
-  desktop app in the app, a chat of the Codex app in Codex. A session waiting for an answer opens there
+  desktop app in the app, a chat of the Codex app in Codex, a Claude session of T3 Code in T3 Code. A session waiting for an answer opens there
   with a tap, a pull request, an issue and a failing monitor's page in Uptime Kuma in your default browser. The display says at once where it opens ("Opening
-  in Codex …"), as an app may take a few seconds to show it. The hub opens only these five kinds of links,
-  which it builds itself (see Security). Claude Code in a terminal and Codex' command line have no app to open.
+  in Codex …"), as an app may take a few seconds to show it. The hub opens only these kinds of links,
+  in seven fixed forms it builds itself (see [Safety](#safety)). Claude Code in a terminal and Codex' command line have no app to open.
   The desktop app's sessions need the hooks of 0.7.0 or later (`stellwerk hooks install`), which send the
   app's own id of the session along.
 - **At rest when nothing is new.** After 10 minutes with nothing new and no open request the display
@@ -149,10 +151,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.20.0.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.20.0.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.20.0.zip -DestinationPath .
-cd stellwerk-0.20.0
+(Get-FileHash stellwerk-0.21.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.21.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.21.0.zip -DestinationPath .
+cd stellwerk-0.21.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -207,7 +209,7 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.20.0.zip
+stellwerk update stellwerk-0.21.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
@@ -233,7 +235,7 @@ If you made the command `stellwerk` available with `npm link`, it still runs the
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.20.0"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.21.0"
 npm link
 ```
 
@@ -256,8 +258,8 @@ then in a terminal:
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-unzip stellwerk-0.20.0.zip
-cd stellwerk-0.20.0
+unzip stellwerk-0.21.0.zip
+cd stellwerk-0.21.0
 npm ci --omit=dev
 npm link                    # makes the command `stellwerk` available; may need sudo
 stellwerk hooks install     # Claude Code
@@ -578,6 +580,42 @@ command the sandbox blocks (a download, say) simply fails without asking; starte
 forwarder in their own folder and do not know its place: before you run `stellwerk codex install` of such a
 version, run `stellwerk codex uninstall` with this one, or each event comes twice.
 
+## T3 Code
+
+T3 Code runs Claude and Codex in an app of its own, in its desktop app or in the browser. They run the same hooks
+there, so their sessions, approvals and questions come to the display without anything to set up. What is needed are
+the hooks of 0.21.0 (`stellwerk hooks install`), which name the thread of a Claude session in T3 Code.
+
+- A session's details say "Claude · T3 Code" or "Codex · T3 Code", and the third button of its cards **In T3 Code**.
+- T3 Code shows its own card at the same time for Claude, and whichever decides first counts. Claude's questions can be
+  answered on the display as those of the desktop app can (see [How a question goes](#how-a-question-goes)).
+- With Codex T3 Code asks only after the hook has answered, as the Codex app does.
+
+To open a Claude session in T3 Code with a tap, start T3 Code and run once:
+
+```powershell
+stellwerk t3code install
+```
+
+It asks T3 Code on `127.0.0.1:3773` for the id of its environment, which T3 Code tells without a sign-in, and keeps it
+in `config.json`; then restart the hub. `--open browser` opens the thread in the default browser instead of the desktop
+app, `--port` names another port. The hub itself never asks T3 Code anything and has no access to it.
+`stellwerk t3code uninstall` forgets it again.
+
+What to know:
+
+- Opening a thread marks it as read in T3 Code. When T3 Code is closed, the tap starts it, and by its default setting it
+  then goes on with threads that were interrupted.
+- The browser has to be paired with T3 Code once. Until then it shows the pairing page and forgets the thread. A paired
+  browser sends T3 Code's cookie to every service on `127.0.0.1`, Stellwerk's too (the hub does not read it); hence the
+  desktop app by default.
+- `claude` started by hand in a terminal inside T3 Code counts as part of that thread, and a tap opens it. Its questions
+  are answered in the terminal.
+- A Codex session of T3 Code opens nowhere: its hooks do not say which thread it is.
+- The tap leads to the T3 Code that was asked. When you run a second one, its threads are not found there.
+- An account of Claude in T3 Code with a home folder of its own does not read your `settings.json`, so its sessions do
+  not come to the display. Other agents in T3 Code do not either.
+
 ## Plan usage
 
 Below the hardware the status column shows how much of your plans' limits is used: one row per window
@@ -648,7 +686,7 @@ Permissions stand above questions, since they wait for a shorter time.
 
 Some questions stay in the app: those with something the card would not show (a preview, answers filled in
 beforehand, an unknown field), with texts that repeat or are very long, those of subagents, all of sessions
-outside the desktop app, the same one asked twice at once, and more than three at once of a session or ten in all.
+outside the desktop app and T3 Code, the same one asked twice at once, and more than three at once of a session or ten in all.
 
 ## The hooks
 
@@ -681,6 +719,12 @@ session appears with its first event, which in the desktop app is the first prom
 `stellwerk hooks uninstall` removes exactly these entries. Before you go back to a version older than 0.13.0, run it
 with this one: older versions do not know the hook for questions. After going back to one older than 0.17.0, run its
 `stellwerk hooks install`: such a hub does not know the hooks' own token.
+
+Each hook also sends three values from Claude Code's environment, which say where the session runs: the desktop app's own
+id of it (`CLAUDE_CODE_HOST_SESSION_ID`), T3 Code's id of its thread (`T3CODE_THREAD_ID`) and what started Claude Code
+(`CLAUDE_CODE_ENTRYPOINT`). They are no proof of anything. The hub takes only the exact form of each id, builds the link
+for a tap from it, and holds a question only for a session the desktop app or T3 Code itself started, since there the
+question shows at the same time. None of the three reaches the display.
 
 **The hooks' own token.** It stands in `settings.json` as it is, and is good only for reporting events. The hub
 derives it from the secret in its token file, and neither that secret nor the key of the display can be worked out from
@@ -720,6 +764,7 @@ end the hub with Ctrl+C, delete `token` in [its folder](#macos-and-linux), and u
 | `githubIntervalSeconds` | How often to ask GitHub: 60 to 3600, 120 by default. |
 | `githubIssues` | Also list the open issues of `githubOwner`'s repositories assigned to you, on the calendar page: false by default. The token needs "Issues: Read". |
 | `calendarIntervalSeconds` | How often to ask the calendars set up with `stellwerk calendar add`: 60 to 3600, 300 by default. |
+| `t3Code` | How a tap opens a thread of T3 Code: `environment`, `port` and `open` (`"app"` or `"browser"`); set by `stellwerk t3code install`. |
 | `hardwareMonitor` | Show the hardware values; set by `stellwerk hardware install` and `uninstall`. |
 | `uptimeKumaUrl` | Uptime Kuma's address, such as `http://192.0.2.10:3001` (no path); set by `stellwerk kuma key --url`. Needs the API key. |
 | `uptimeKumaIntervalSeconds` | How often to ask Uptime Kuma: 30 to 3600, 60 by default. |
@@ -786,8 +831,9 @@ The places on Windows; [macOS and Linux](#macos-and-linux) have the same files i
   creates the token file or writes the display's start file, so that only your Windows account can read
   them, and that a tap on the display can have it open a link with the system (`explorer.exe`, on macOS
   `/usr/bin/open`, on Linux `/usr/bin/xdg-open`, with the link as its only argument, no shell). The display only names what to open; the hub builds the link
-  from what it shows and opens only five forms: `claude://claude.ai/epitaxy/local_…` (a session of the
-  desktop app), `codex://threads/<id>` (a Codex chat), `https://github.com/<owner>/<repo>/pull/<n>` (a
+  from what it shows and opens only seven forms: `claude://claude.ai/epitaxy/local_…` (a session of the
+  desktop app), `codex://threads/<id>` (a Codex chat), `t3code://threads/<id>/<id>` and
+  `http://127.0.0.1:<port>/<id>/<id>` (a thread of T3 Code, in its desktop app or in the browser), `https://github.com/<owner>/<repo>/pull/<n>` (a
   pull request it lists), `https://github.com/<owner>/<repo>/issues/<n>` (an issue it lists) and
   `<uptimeKumaUrl>/dashboard/<id>` (a failing monitor it shows), at most one a second. With LibreHardwareMonitor set up, the hub also runs and ends the task "Stellwerk hardware"
   (`schtasks /Run` and `/End`, fixed arguments, no shell), so that LibreHardwareMonitor runs while the

@@ -110,11 +110,16 @@ reachable only from the machine it runs on and only by the display it serves:
   `/usr/bin/xdg-open`, with the link as its only argument and no shell in
   between), which opens it with the program registered for it. The display only
   names a session, a pull request, an issue or a monitor; the hub builds the
-  link itself from what it shows and opens only five forms, checked whole, none
+  link itself from what it shows and opens only seven forms, checked whole, none
   of which can hold a character that means something to a shell:
   `claude://claude.ai/epitaxy/local_…` (the desktop app's own id of a
   session, which its hooks send in a header), `codex://threads/<UUID>` (a chat
-  of the Codex app), `https://github.com/<owner>/<repo>/pull/<n>` (a pull
+  of the Codex app), `t3code://threads/<UUID>/<UUID>` and
+  `http://127.0.0.1:<port>/<UUID>/<UUID>` (a thread of T3 Code, in its desktop
+  app or in the browser: the environment set up with `stellwerk t3code
+  install` and the thread's id, which the session's hooks send in a header;
+  never with a prompt or anything else behind it),
+  `https://github.com/<owner>/<repo>/pull/<n>` (a pull
   request of the watched owner that it lists),
   `https://github.com/<owner>/<repo>/issues/<n>` (an issue it lists) and
   `<uptimeKumaUrl>/dashboard/<id>` (a failing monitor it shows, at the address
@@ -232,9 +237,9 @@ Reports are particularly welcome for:
 - the forwarder printing anything but the hub's answer, sending the token
   elsewhere, or making Codex wait beyond its hook timeout; `stellwerk codex
   install` or `uninstall` changing more of Codex' hooks than Stellwerk's own,
-- the hub opening anything else than those five forms of links, a link the
+- the hub opening anything else than those seven forms of links, a link the
   display wrote, or a session or pull request it does not show; or the
-  desktop app's id of a session reaching the display,
+  desktop app's or T3 Code's id of a session reaching the display,
 - `stellwerk update` setting up a zip that does not match the `SHA256SUMS`
   next to it, unpacking anything outside its own folder in
   `%LOCALAPPDATA%\stellwerk\releases`, removing folders other than its own

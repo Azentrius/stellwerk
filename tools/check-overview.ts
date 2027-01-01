@@ -6,7 +6,8 @@
 // reason until a tap, then in grey. What a row leaves out its details say in words: the
 // state, the project, the model, the effort and the mode, and all of a name too long for two lines. Sessions of
 // the same name are told apart in the list, on a card and among the answers; a compaction is said
-// in grey while it lasts, and the context is empty after it. An isolated hub with a made-up token; the
+// in grey while it lasts, and the context is empty after it; a session of T3 Code says so in its details and on its
+// card, and a tap has the hub open its thread there (the hub here only writes the link down). An isolated hub with a made-up token; the
 // answers of GitHub and Uptime Kuma are made up here, nothing goes online. Needs the display built (npm run
 // build) and Edge.
 //
@@ -42,12 +43,17 @@ const kumaFetch = (async () => new Response('# TYPE monitor_status gauge\nmonito
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-overview-'));
 const token = randomBytes(32).toString('hex');
 const sessionsFile = path.join(dir, 'sessions.json');
+const opened: string[] = [];
+/** Made-up ids of a T3 Code and of a thread in it. */
+const T3_ENVIRONMENT = '0f5b1a52-3c1d-4f0e-9a77-5d2f1c7e8b90';
+const T3_THREAD = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 /** How far the hub's clock is put forward, so that nobody has to wait for a minute to pass. */
 let ahead = 0;
 const hub = await startHub({
   now: () => Date.now() + ahead,
-  // The checks open nothing on this machine.
-  open: () => {},
+  // What a tap would open, written down here; the check opens nothing on this machine.
+  open: (link) => opened.push(link),
+  t3Code: { environment: T3_ENVIRONMENT, port: 3773, open: 'app' },
   port: 0,
   token,
   holdMs: 60_000,
@@ -376,6 +382,44 @@ try {
   check(l.count === working, `and it counted as working all the while ("${l.count}")`);
   await twin(1, { hook_event_name: 'Stop' });
   await request;
+
+  // ---------- a session of T3 Code ----------
+  const inT3 = (body: Record<string, unknown>) =>
+    hook(hub.port, token, 't3-1', { session_title: 'From T3 Code', ...run('default'), ...body }, { 'X-Stellwerk-App-Session': '', 'X-Stellwerk-T3-Thread': T3_THREAD });
+  await inT3({ hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+  /** An element inside `root`, scrolled into view: where it is and what it says. */
+  const part = (root: string, selector: string) =>
+    browser.call<{ box: Box; text: string } | null>(
+      `(root, selector) => {
+        const n = [...document.querySelectorAll(root)].find((x) => x.textContent.includes('From T3 Code'))?.querySelector(selector);
+        if (!n) return null;
+        n.scrollIntoView({ block: 'nearest' });
+        const r = n.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 ? { box: { top: r.top, bottom: r.bottom, left: r.left, right: r.right }, text: n.textContent } : null;
+      }`,
+      root,
+      selector,
+    );
+  const tapOn = (box: Box) => tap(browser, (box.left + box.right) / 2, (box.top + box.bottom) / 2);
+  await until('the session of T3 Code is there', () => part('#agents .agent', '.entry__name'));
+  await pause(600);
+  await tapOn((await part('#agents .agent', '.entry__name'))!.box);
+  const t3Open = await until('its details show the button', () => part('#agents .agent', '.agent__open'));
+  check(/^(Open in T3 Code|In T3 Code öffnen)$/.test(t3Open.text), `its details end with "${t3Open.text}"`);
+  const t3Details = await browser.evaluate<string>(`[...document.querySelectorAll('#agents .agent')].find((n) => n.textContent.includes('From T3 Code')).innerText`);
+  check(t3Details.includes('Claude · T3 Code · Opus 5.6'), 'and name the agent and where it runs');
+  await screenshot(browser, shots, 't3-code');
+  await tapOn((await part('#agents .agent', '.agent__open'))!.box);
+  await until('the hub opens it', async () => opened.length === 1);
+  check(opened[0] === `t3code://threads/${T3_ENVIRONMENT}/${T3_THREAD}`, `a tap on it opens the thread in T3 Code (${opened[0]})`);
+  const t3Said = await until('the display says where', () => browser.evaluate<string | null>(`(() => { const t = document.querySelector('#toast'); return t.hidden ? null : t.textContent; })()`));
+  check(/T3 Code …$/.test(t3Said), `and the display says so ("${t3Said}")`);
+  const t3Request = inT3({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test' } });
+  const t3Third = await until('its card shows', () => part('#waiting-list .card', '.card__actions button:last-child'));
+  check(t3Third.text === 'In T3 Code', `the third button of its card says "${t3Third.text}"`);
+  await screenshot(browser, shots, 't3-code-card');
+  await inT3({ hook_event_name: 'Stop' });
+  await t3Request;
 } finally {
   await edge?.close();
   await hub.close();

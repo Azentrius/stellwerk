@@ -13,6 +13,7 @@ function request(id: string, receivedAt: number, outcome: PermissionOutcome | nu
     sessionId: 'session',
     provider: 'claude',
     terminal: false,
+    inT3: false,
     project: 'shop-api',
     title: null,
     tool: 'Bash',

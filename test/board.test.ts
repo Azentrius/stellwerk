@@ -862,8 +862,8 @@ describe('over a restart of the hub', () => {
     board.apply({ ...event('SessionEnd', { reason: 'other' }), session_id: 'gone' } as HookEvent, 1300);
     const snapshot = board.snapshot();
     assert.deepEqual(snapshot, [
-      { id: SESSION, provider: 'claude', cwd: CWD, title: 'Fix the login', project: null, context: null, window: null, appSession: null, startedAt: 1000, lastActivity: 1100 },
-      { id: 'other', provider: 'claude', cwd: CWD, title: null, project: null, context: null, window: null, appSession: null, startedAt: 1200, lastActivity: 1200 },
+      { id: SESSION, provider: 'claude', cwd: CWD, title: 'Fix the login', project: null, context: null, window: null, appSession: null, inT3: false, t3Thread: null, startedAt: 1000, lastActivity: 1100 },
+      { id: 'other', provider: 'claude', cwd: CWD, title: null, project: null, context: null, window: null, appSession: null, inT3: false, t3Thread: null, startedAt: 1200, lastActivity: 1200 },
     ]);
     assert.doesNotMatch(JSON.stringify(snapshot), /secret prompt|contrast|git push/);
     const again = new Board();

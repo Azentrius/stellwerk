@@ -100,6 +100,8 @@ export interface Texts {
   inApp: string;
   /** The same for a session of Codex' command line, whose own card shows in its terminal. */
   inTerminal: string;
+  /** The same for a session of T3 Code. */
+  inT3: string;
   outcome: Record<PermissionOutcome, string>;
   hubDisconnected: string;
   hubDisconnectedFix: string;
@@ -168,6 +170,8 @@ export interface Texts {
   providers: Record<Provider, string>;
   /** Codex' command line, in place of the provider's name. */
   codexCli: string;
+  /** The app that runs other agents' sessions. */
+  t3Code: string;
   /** A moment ago, short (with the provider, in place of "just now"). */
   now: string;
   /** The context ring of an agent: how full, as its name and tooltip; or not known yet. */
@@ -186,7 +190,7 @@ export interface Texts {
   question: string;
   /** Below the questions: what an answer means, by how the session handles permissions. */
   answerNote: { asks: (mode: string) => string; auto: string; free: string };
-  /** The button in a session's details that opens it in its app ("Claude", "Codex"). */
+  /** The button in a session's details that opens it in its app ("Claude", "Codex", "T3 Code"). */
   openIn: (app: string) => string;
   /** A tap on a pull request opens it in the browser: its tooltip. */
   openPull: string;
@@ -353,6 +357,7 @@ const en: Texts = {
   deny: 'Deny',
   inApp: 'In the app',
   inTerminal: 'In the terminal',
+  inT3: 'In T3 Code',
   outcome: {
     allowed: 'Allowed',
     denied: 'Denied',
@@ -455,6 +460,7 @@ const en: Texts = {
   restingHide: 'Hide those ended or at rest',
   providers: { claude: 'Claude', codex: 'Codex' },
   codexCli: 'Codex CLI',
+  t3Code: 'T3 Code',
   now: 'now',
   context: (percent) => `Context ${percent} used`,
   contextUnknown: 'Context not known yet',
@@ -475,7 +481,7 @@ const en: Texts = {
   openMonitor: 'Open in Uptime Kuma',
   openUnknown: 'There is nothing to open for it.',
   openFailed: 'It could not be opened.',
-  opening: { claude: 'Opening in Claude …', codex: 'Opening in Codex …', browser: 'Opening in the browser …' },
+  opening: { claude: 'Opening in Claude …', codex: 'Opening in Codex …', t3: 'Opening in T3 Code …', browser: 'Opening in the browser …' },
   command: 'Command',
   file: 'File',
   changes: (n) => (n === 1 ? '1 change' : `${n} changes`),
@@ -639,6 +645,7 @@ const de: Texts = {
   deny: 'Ablehnen',
   inApp: 'In der App',
   inTerminal: 'Im Terminal',
+  inT3: 'In T3 Code',
   outcome: {
     allowed: 'Erlaubt',
     denied: 'Abgelehnt',
@@ -741,6 +748,7 @@ const de: Texts = {
   restingHide: 'Beendete und ruhende ausblenden',
   providers: { claude: 'Claude', codex: 'Codex' },
   codexCli: 'Codex CLI',
+  t3Code: 'T3 Code',
   now: 'jetzt',
   context: (percent) => `Kontext ${percent} genutzt`,
   contextUnknown: 'Kontext noch unbekannt',
@@ -761,7 +769,7 @@ const de: Texts = {
   openMonitor: 'In Uptime Kuma öffnen',
   openUnknown: 'Dafür gibt es nichts zu öffnen.',
   openFailed: 'Ließ sich nicht öffnen.',
-  opening: { claude: 'Öffnet in Claude …', codex: 'Öffnet in Codex …', browser: 'Öffnet im Browser …' },
+  opening: { claude: 'Öffnet in Claude …', codex: 'Öffnet in Codex …', t3: 'Öffnet in T3 Code …', browser: 'Öffnet im Browser …' },
   command: 'Befehl',
   file: 'Datei',
   changes: (n) => (n === 1 ? '1 Änderung' : `${n} Änderungen`),
