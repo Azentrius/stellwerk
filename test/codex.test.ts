@@ -444,4 +444,63 @@ describe('Codex transcripts', () => {
     assert.equal(reports.length, 1);
     reader.stop();
   });
+
+  describe('say who approves, however long the turn is', () => {
+    const turn = (reviewer: string) => `${JSON.stringify({ type: 'turn_context', payload: { approvals_reviewer: reviewer } })}\n`;
+    /** What a turn writes after its turn_context: lines of 1 MB, as a command's output or a picture makes them. */
+    const output = (megabytes: number) => `${JSON.stringify({ type: 'response_item', payload: { output: 'x'.repeat(1024 * 1024) } })}\n`.repeat(megabytes);
+    function transcript(content: string): { file: string; reader: ContextReader; shown: boolean[] } {
+      const codexRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-codex-r-'));
+      const file = path.join(codexRoot, 'rollout.jsonl');
+      fs.writeFileSync(file, content);
+      const shown: boolean[] = [];
+      const reader = new ContextReader({ root: path.join(codexRoot, 'none'), codexRoot, onUsage: () => {}, onReviewer: (_, auto) => shown.push(auto) });
+      return { file, reader, shown };
+    }
+
+    test('also when more than 8 MB follow, for a request and for the display', async () => {
+      const { file, reader, shown } = transcript(turn('user') + turn('auto_review') + output(9));
+      assert.equal(await reader.codexReviewer(file), 'auto_review');
+      await reader.read('s', file, 'codex');
+      assert.deepEqual(shown, [true]);
+    });
+
+    test('the latest turn counts, and only what was added is read again', async () => {
+      const { file, reader } = transcript(turn('auto_review') + output(1));
+      assert.equal(await reader.codexReviewer(file), 'auto_review');
+      // The line that was found is gone; whoever still knows it has remembered it.
+      const handle = fs.openSync(file, 'r+');
+      fs.writeSync(handle, ' '.repeat(turn('auto_review').length - 1), 0);
+      fs.closeSync(handle);
+      assert.equal(await reader.codexReviewer(file), 'auto_review', 'nothing was added');
+      fs.appendFileSync(file, output(1));
+      assert.equal(await reader.codexReviewer(file), 'auto_review', 'the same turn goes on');
+      fs.appendFileSync(file, turn('user') + output(1));
+      assert.equal(await reader.codexReviewer(file), 'user', 'the next turn asks the user');
+      fs.appendFileSync(file, output(1));
+      assert.equal(await reader.codexReviewer(file), 'user');
+    });
+
+    test('a line that is still being written is read again once it is whole', async () => {
+      const { file, reader } = transcript(turn('auto_review'));
+      assert.equal(await reader.codexReviewer(file), 'auto_review');
+      const next = `${JSON.stringify({ type: 'turn_context', payload: { approvals_reviewer: 'user', note: 'x'.repeat(600 * 1024) } })}\n`;
+      fs.appendFileSync(file, next.slice(0, 20));
+      assert.equal(await reader.codexReviewer(file), 'auto_review');
+      // Longer than a piece of the search, and no line break in it yet.
+      fs.appendFileSync(file, next.slice(20, 500 * 1024));
+      assert.equal(await reader.codexReviewer(file), 'auto_review');
+      fs.appendFileSync(file, next.slice(500 * 1024));
+      assert.equal(await reader.codexReviewer(file), 'user');
+    });
+
+    test('a transcript that became shorter is another one and is read from its start', async () => {
+      const { file, reader } = transcript(turn('auto_review') + output(1));
+      assert.equal(await reader.codexReviewer(file), 'auto_review');
+      fs.writeFileSync(file, turn('user') + tokenCount(1, 2));
+      assert.equal(await reader.codexReviewer(file), 'user');
+      fs.writeFileSync(file, '{"type":"session_meta"}\n');
+      assert.equal(await reader.codexReviewer(file), null, 'what the old one said no longer counts');
+    });
+  });
 });
