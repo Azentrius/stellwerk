@@ -935,6 +935,28 @@ describe('Codex', () => {
     assert.equal(hub.board.pendingCount(), 0);
   });
 
+  test('nor does it wait late in a long turn; the next turn that asks the user is held again', async () => {
+    const { codexRoot, transcript } = codexRollout('auto_review');
+    const { port, hub } = await startTestHub({ codexHoldMs: 30_000, context: { root: codexRoot, codexRoot } });
+    const ask = { hook_event_name: 'PermissionRequest', transcript_path: transcript, tool_name: 'Bash', tool_input: { command: 'ls' } };
+    const output = `${JSON.stringify({ type: 'response_item', payload: { output: 'x'.repeat(1024 * 1024) } })}\n`;
+    fs.appendFileSync(transcript, output.repeat(9));
+    for (const time of ['first', 'second']) {
+      const reply = await codexHook(port, ask, { timeoutMs: 5000 }).reply;
+      assert.deepEqual([reply.status, reply.body], [200, ''], `the ${time} request goes straight back, undecided`);
+      fs.appendFileSync(transcript, output);
+    }
+    assert.equal(hub.board.pendingCount(), 0);
+
+    const screen = await display(port);
+    fs.appendFileSync(transcript, `${JSON.stringify({ type: 'turn_context', payload: { approval_policy: 'on-request', approvals_reviewer: 'user' } })}\n`);
+    const pending = codexHook(port, ask);
+    const state = await screen.state((s) => s.permissions.some((p) => p.outcome === null));
+    screen.decide(state.permissions[0]!.id, 'deny');
+    assert.match((await pending.reply).body, /"behavior":"deny"/);
+    screen.close();
+  });
+
   test("the app's helper sessions (no transcript) are no agents; a question waits until the answer", async () => {
     const { codexRoot, transcript } = codexRollout('user');
     const { port, hub } = await startTestHub({ context: { root: codexRoot, codexRoot } });

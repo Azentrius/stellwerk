@@ -44,6 +44,11 @@ const CHUNK = 256 * 1024;
 const MAX_READ = 8 * 1024 * 1024;
 /** The app writes the title again and again; a transcript without one in its last MB is not searched on. */
 const MAX_TITLE_READ = 1024 * 1024;
+/**
+ * Who approves stands only at the start of a Codex turn, and a long turn writes tens of MB after it. The first
+ * search of a transcript goes this far back (256 MB take about two seconds), later ones read only what was added.
+ */
+const MAX_REVIEWER_READ = 256 * 1024 * 1024;
 /** At most one read per session in this time; a burst of events gets one read after it. */
 export const CONTEXT_READ_INTERVAL_MS = 2000;
 /** A session's name is cut to this length. */
@@ -54,6 +59,8 @@ const MAX_FIRST_LINE = 128 * 1024;
 export const CODEX_TERMINAL_ORIGINATORS: ReadonlySet<string> = new Set(['codex-tui']);
 /** Sessions whose transcript's first line was read, so it is read once; bounded. */
 const MAX_ORIGINS = 1000;
+/** Transcripts whose reviewer is remembered; bounded. */
+const MAX_REVIEWERS = 1000;
 
 /** The window for a model: configured, known, 1M for a "[1m]" model, else 200k; never below what is used. */
 export function contextWindow(model: string | null, used: number, configured: Readonly<Record<string, number>> = {}): number {
@@ -214,32 +221,54 @@ export async function checkedTranscript(file: string, root: string): Promise<str
 
 /** The first line from the end of the file that `parse` accepts, within `maxRead` bytes from the end. */
 export async function readLastFromEnd<T>(file: string, parse: (line: string) => T | null, maxRead = MAX_READ): Promise<T | null> {
+  return (await searchFromEnd(file, parse, maxRead, 0)).found;
+}
+
+interface Search<T> {
+  found: T | null;
+  /** Nothing between `from` and the end was left out: what was known up to `from` still holds if nothing was found. */
+  complete: boolean;
+  /** Where the next search of the growing file may begin: behind its last whole line. */
+  upTo: number;
+}
+
+/**
+ * Searches the file's lines from its end back to `from` (the start of a line), at most `maxRead` bytes. A file
+ * shorter than `from` is not the one that was read before, so it is searched from its start.
+ */
+async function searchFromEnd<T>(file: string, parse: (line: string) => T | null, maxRead: number, from: number): Promise<Search<T>> {
   const handle = await fs.promises.open(file, 'r');
   try {
     const { size } = await handle.stat();
+    const grown = size >= from;
+    const first = grown ? from : 0;
+    let upTo = first;
     let end = size;
     let carry = Buffer.alloc(0);
-    while (end > 0 && size - end < maxRead) {
-      const start = Math.max(0, end - CHUNK);
+    while (end > first && size - end < maxRead) {
+      const start = Math.max(first, end - CHUNK);
       const piece = Buffer.alloc(end - start);
       await handle.read(piece, 0, piece.length, start);
+      // The last line may still be being written: the next search reads it again.
+      const lastBreak = upTo === first ? piece.lastIndexOf(0x0a) : -1;
+      if (lastBreak >= 0) upTo = start + lastBreak + 1;
       const text = Buffer.concat([piece, carry]);
-      // The first line of the piece may be cut, unless the piece starts the file; it is completed by the
+      // The first line of the piece may be cut, unless the search ends with it; it is completed by the
       // piece before. A piece without any line break is all one cut line.
-      const firstBreak = start === 0 ? -1 : text.indexOf(0x0a);
+      const firstBreak = start === first ? -1 : text.indexOf(0x0a);
       end = start;
-      if (start > 0 && firstBreak < 0) {
+      if (start > first && firstBreak < 0) {
         carry = text;
         continue;
       }
       const lines = text.subarray(firstBreak + 1).toString('utf8').split('\n');
       for (let i = lines.length - 1; i >= 0; i--) {
         const found = parse(lines[i]!);
-        if (found !== null) return found;
+        if (found !== null) return { found, complete: true, upTo };
       }
       carry = firstBreak >= 0 ? text.subarray(0, firstBreak) : Buffer.alloc(0);
     }
-    return null;
+    return { found: null, complete: grown && end <= first, upTo };
   } finally {
     await handle.close();
   }
@@ -282,6 +311,7 @@ export class ContextReader {
   private readonly options: ContextReaderOptions;
   private readonly pending = new Map<string, { file: string; provider: Provider; timer: NodeJS.Timeout | null }>();
   private readonly origins = new Set<string>();
+  private readonly reviewers = new Map<string, { reviewer: string | null; upTo: number }>();
   private warnedOutside = false;
   private stopped = false;
 
@@ -322,7 +352,7 @@ export class ContextReader {
       if (provider === 'codex') {
         await this.readOrigin(sessionId, checked);
         usage = await readLastFromEnd(checked, codexUsageOfLine);
-        const reviewer = this.options.onReviewer ? await readLastFromEnd(checked, codexReviewerOfLine, MAX_TITLE_READ) : null;
+        const reviewer = this.options.onReviewer ? await this.readReviewer(checked) : null;
         if (reviewer !== null && !this.stopped) this.options.onReviewer?.(sessionId, reviewer === 'auto_review');
         const plan = this.options.onPlan ? await readLastFromEnd(checked, codexPlanOfLine) : null;
         if (plan && !this.stopped) this.options.onPlan?.(plan);
@@ -373,10 +403,25 @@ export class ContextReader {
     const checked = await this.checked(file, 'codex');
     if (!checked) return null;
     try {
-      return await readLastFromEnd(checked, codexReviewerOfLine);
+      return await this.readReviewer(checked);
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Who approves, as the transcript says last. It is remembered with how far the transcript was read: in a long
+   * turn that line is soon too far from the end to be looked for with every request.
+   */
+  private async readReviewer(file: string): Promise<string | null> {
+    const known = this.reviewers.get(file);
+    const search = await searchFromEnd(file, codexReviewerOfLine, MAX_REVIEWER_READ, known?.upTo ?? 0);
+    const reviewer = search.found ?? (search.complete ? (known?.reviewer ?? null) : null);
+    // Put in anew, so the transcripts longest unread are the first to go.
+    this.reviewers.delete(file);
+    this.reviewers.set(file, { reviewer, upTo: search.upTo });
+    if (this.reviewers.size > MAX_REVIEWERS) this.reviewers.delete(this.reviewers.keys().next().value!);
+    return reviewer;
   }
 
   private async checked(file: string, provider: Provider): Promise<string | null> {

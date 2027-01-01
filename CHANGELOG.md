@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.20.0 – 2026-12-31
+## 0.20.0 – 2027-01-01
 
-Whether your plan lasts until its limits start anew, and which step a session is at.
+Whether your plan lasts until its limits start anew, and which step a session is at. And Codex no longer waits for
+nothing in long turns.
 
 - **A forecast for the plans' limits.** When a limit does not last until its window starts again at the pace so far, a
   note below its row says until when it does: "runs out Fri". When it lasts, nothing changes. A model's own limit
@@ -13,6 +14,10 @@ Whether your plan lasts until its limits start anew, and which step a session is
   (Codex, Claude Code in a terminal) go on naming the last tool.
 - **Kept in memory only.** The steps are the agent's own words, at most 120 characters each. They are in no file and no
   log; whoever sees the display can read them.
+- **Fixed: Codex waited up to 30 seconds per request in long turns.** With "Approve for me" Codex decides itself, and
+  Stellwerk sends its requests straight back. It reads who decides from the chat's transcript, where that stands only at
+  the start of a turn, and it looked no further than 8 MB back. Later in a long turn it therefore held every request and
+  showed a card for it. Now it remembers who decides and reads only what was added. It still decides nothing itself.
 
 No new hooks: `stellwerk hooks install` has nothing to do.
 
