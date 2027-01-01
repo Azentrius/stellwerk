@@ -14,6 +14,11 @@ export function providerName(provider: Provider, terminal: boolean, texts: Pick<
   return terminal ? texts.codexCli : texts.providers[provider];
 }
 
+/** Where a session is open, for "Open in …": its agent's own app, or T3 Code. */
+export function appName(session: Pick<SessionView, 'provider' | 'terminal' | 'inT3'>, texts: Pick<Texts, 'providers' | 'codexCli' | 't3Code'>): string {
+  return session.inT3 ? texts.t3Code : providerName(session.provider, session.terminal, texts);
+}
+
 export function naming(projectName: string, title: string | null, sessionId: string): { name: string; project: string } {
   const trimmed = title?.trim();
   if (trimmed) return { name: trimmed, project: trimmed === projectName ? '' : projectName };

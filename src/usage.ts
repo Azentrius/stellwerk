@@ -84,6 +84,11 @@ function commands(data: (name: string) => string): Array<[where: string, text: s
       the hooks there, once: updates leave them as they are.
   stellwerk codex uninstall [--yes]
       Remove exactly these hooks and the forwarder.
+  stellwerk t3code install [--open app|browser] [--port <number>]
+      Let a tap open the threads of T3 Code, in its desktop app or in the browser: asks T3 Code once,
+      while it runs on this computer, for the id of its environment. Its sessions show without this.
+  stellwerk t3code uninstall
+      Forget it again.
   stellwerk raw-log delete
       Delete the raw hook log (debug-raw.jsonl), which holds prompts and code.`],
     [WINDOWS, `  stellwerk update <stellwerk-X.Y.Z.zip> [--yes] [--screen <number>] [--keep-previous]

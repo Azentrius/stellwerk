@@ -46,8 +46,8 @@ test("every hook goes to the local hub with the token header, the app's id of th
     const handler = groups[0]!.hooks![0] as Record<string, unknown>;
     assert.equal(handler.type, 'http', event);
     assert.equal(handler.url, 'http://127.0.0.1:4780/hooks/claude-code', event);
-    assert.deepEqual(handler.headers, { Authorization: `Bearer ${TOKEN}`, 'X-Stellwerk-App-Session': '$CLAUDE_CODE_HOST_SESSION_ID' }, event);
-    assert.deepEqual(handler.allowedEnvVars, ['CLAUDE_CODE_HOST_SESSION_ID'], event);
+    assert.deepEqual(handler.headers, { Authorization: `Bearer ${TOKEN}`, 'X-Stellwerk-App-Session': '$CLAUDE_CODE_HOST_SESSION_ID', 'X-Stellwerk-T3-Thread': '$T3CODE_THREAD_ID', 'X-Stellwerk-Entrypoint': '$CLAUDE_CODE_ENTRYPOINT' }, event);
+    assert.deepEqual(handler.allowedEnvVars, ['CLAUDE_CODE_HOST_SESSION_ID', 'T3CODE_THREAD_ID', 'CLAUDE_CODE_ENTRYPOINT'], event);
     assert.equal(handler.onFailure, undefined, `${event} must not block when the hub is down`);
   }
   const timeout = (event: string) => (hooks[event]![0]!.hooks![0] as Record<string, unknown>).timeout;
@@ -58,7 +58,7 @@ test("every hook goes to the local hub with the token header, the app's id of th
   const own = questions!.hooks![0] as Record<string, unknown>;
   assert.equal(own.url, 'http://127.0.0.1:4780/hooks/claude-code/question');
   assert.equal(own.timeout, 620);
-  assert.deepEqual([own.headers, own.allowedEnvVars, own.onFailure], [(every!.hooks![0] as Record<string, unknown>).headers, ['CLAUDE_CODE_HOST_SESSION_ID'], undefined]);
+  assert.deepEqual([own.headers, own.allowedEnvVars, own.onFailure], [(every!.hooks![0] as Record<string, unknown>).headers, ['CLAUDE_CODE_HOST_SESSION_ID', 'T3CODE_THREAD_ID', 'CLAUDE_CODE_ENTRYPOINT'], undefined]);
   assert.equal(timeout('UserPromptSubmit'), 3);
   assert.equal(timeout('SessionEnd'), 1);
   // Every notification type, so the hub can name the ones it does not show; an MCP server's question is

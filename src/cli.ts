@@ -82,6 +82,7 @@ import {
   removeFiles,
   unzip,
 } from './setup/hardware.ts';
+import { T3_PORT, t3Environment } from './setup/t3code.ts';
 import {
   addFirewallRule,
   conhostPath,
@@ -146,6 +147,8 @@ async function main(): Promise<void> {
       owner: { type: 'string' },
       url: { type: 'string' },
       user: { type: 'string' },
+      open: { type: 'string' },
+      port: { type: 'string' },
       screen: { type: 'string' },
       'keep-previous': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -173,6 +176,7 @@ async function main(): Promise<void> {
   if (command === 'calendar' && (action === 'add' || action === 'remove' || action === 'list')) return calendar(action, positionals[2], values.user);
   if (command === 'hardware' && (action === 'install' || action === 'uninstall')) return hardware(action, values.yes);
   if (command === 'codex' && (action === 'install' || action === 'uninstall')) return codex(action, values.yes);
+  if (command === 't3code' && (action === 'install' || action === 'uninstall')) return t3code(action, values.open, values.port);
   if (command === 'raw-log' && action === 'delete') return rawLogDelete();
   if (command === 'update') return update(action, values.yes, values.screen, values['keep-previous']);
   if (command === 'start' || command === 'stop' || command === 'restart') return control(command);
@@ -229,6 +233,7 @@ async function serve(
       holdMs: config.holdSeconds * 1000,
       codexHoldMs: config.codexHoldSeconds * 1000,
       questionHoldMs: config.questionHoldSeconds * 1000,
+      t3Code: config.t3Code ?? null,
       scale: config.scale,
       version: VERSION,
       hardwareDue: hardware ? hardwareDue(paths.hardwareStateFile) : null,
@@ -531,6 +536,25 @@ async function calendar(action: 'add' | 'remove' | 'list', name: string | undefi
   console.log(`Works: ${events.length} event(s) today and in the next six days, ${tasks.length} open task(s).`);
   saveCalendarSource(paths.calendarsFile, source);
   console.log(`Saved to ${paths.calendarsFile} (readable by you only). Restart the hub to show it.`);
+}
+
+/** T3 Code: how a tap on one of its sessions opens the thread. Asks T3 Code once; the hub never does. */
+async function t3code(action: 'install' | 'uninstall', open: string | undefined, portOption: string | undefined): Promise<void> {
+  const { configFile } = defaultPaths();
+  const before = loadConfig(configFile).t3Code;
+  if (action === 'uninstall') {
+    if (!before) return void console.log('Nothing to change.');
+    setConfigValue(configFile, 't3Code', undefined);
+    return void console.log('A tap opens no threads of T3 Code any more. Restart the hub.');
+  }
+  if (open !== undefined && open !== 'app' && open !== 'browser') throw new Error('--open takes app or browser.');
+  const port = portOption === undefined ? (before?.port ?? T3_PORT) : /^[1-9][0-9]{0,4}$/.test(portOption) ? Number(portOption) : 0;
+  if (port < 1 || port > 65535) throw new Error('--port takes a number from 1 to 65535.');
+  const t3Code = { environment: await t3Environment(port), port, open: open ?? before?.open ?? 'app' };
+  setConfigValue(configFile, 't3Code', t3Code);
+  console.log(`Saved to ${configFile}: a tap opens a thread of T3 Code ${t3Code.open === 'app' ? 'in its desktop app' : `in the browser, at ${HOST}:${port}`}.`);
+  if (t3Code.open === 'browser') console.log('That browser has to be paired with T3 Code once; until then T3 Code shows its pairing page and forgets the thread.');
+  console.log('Restart the hub. The hooks of Claude Code name the thread since 0.21.0: stellwerk status says when they are older.');
 }
 
 async function codex(action: 'install' | 'uninstall', yes: boolean): Promise<void> {
@@ -1106,6 +1130,7 @@ async function status(): Promise<void> {
     if (!asks) note(false, 'Claude Code: no hook for questions yet, so they can be answered only in the app. Run stellwerk hooks install');
     const withApp = handlers.every((h) => h.headers?.['X-Stellwerk-App-Session'] !== undefined);
     note(withApp, withApp ? `Claude Code: ${handlers.length} hooks, with the app's session id` : 'Claude Code: hooks without the app\'s session id. Run stellwerk hooks install');
+    if (withApp && !handlers.every((h) => h.headers?.['X-Stellwerk-T3-Thread'] !== undefined)) note(false, 'Claude Code: the hooks do not name the thread in T3 Code yet, new in 0.21.0. Run stellwerk hooks install');
     // A hub from before 0.17.0 turns the hooks' own token away: the hub comes first, then the hooks.
     if (beforeOwnToken(hubVersion)) {
       return note(false, `Claude Code: the hub is ${hubVersion}, older than this command (${VERSION}). Run stellwerk update first, then stellwerk hooks install`);
@@ -1142,6 +1167,11 @@ async function status(): Promise<void> {
     if (state === 'missing') return note(false, `Codex: the hooks run ${script}, which is not there. Run stellwerk codex install${from}`);
     if (state === 'other') return note(false, `Codex: ${script} is not the forwarder of ${fromRelease ? target : VERSION}. Run stellwerk codex install${from}`);
     note(true, `Codex: ${commands.length} hooks run ${script}. Whether they are allowed only Codex tells (/hooks)`);
+  });
+
+  await part('T3 Code', () => {
+    const t3 = config.t3Code;
+    note(true, t3 ? `T3 Code: a tap opens its threads ${t3.open === 'app' ? 'in its desktop app' : `in the browser, at ${HOST}:${t3.port}`}` : 'T3 Code: a tap opens no threads (stellwerk t3code install, if you use T3 Code)');
   });
 
   await part('Calendars', () => {

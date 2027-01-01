@@ -88,7 +88,9 @@ export interface SessionView {
   lastTool: { name: string; at: number } | null;
   /** Runs in Codex' command line, not in an app: its own card for a request shows in the terminal. */
   terminal: boolean;
-  /** A tap can open it in its app: a session of the Claude desktop app or a chat of the Codex app. */
+  /** Runs in T3 Code, in its desktop app or its page; the agent is still Claude or Codex. */
+  inT3: boolean;
+  /** A tap can open it in its app: a session of the Claude desktop app, a chat of the Codex app or a thread of T3 Code. */
   openable: boolean;
   /** When the hub first saw it, which tells two of the same name apart; null when not known. */
   startedAt: number | null;
@@ -125,6 +127,8 @@ export interface PermissionView {
   provider: Provider;
   /** The session runs in Codex' command line: the request's own card shows in the terminal. */
   terminal: boolean;
+  /** The session runs in T3 Code, which shows the request's own card. */
+  inT3: boolean;
   project: string;
   title: string | null;
   tool: string;
@@ -389,7 +393,7 @@ export interface DecisionResultMessage {
 }
 
 /** Where a tap opens something: the Claude desktop app, the Codex app, the default browser. */
-export type OpenedIn = 'claude' | 'codex' | 'browser';
+export type OpenedIn = 'claude' | 'codex' | 't3' | 'browser';
 
 /**
  * How opening a session or a pull request went: on success where it opens, so the display can say so while

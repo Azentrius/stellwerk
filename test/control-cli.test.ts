@@ -156,8 +156,9 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
   /** The secret in the token file, and what the hooks carry: before 0.17.0 the name of a variable, since then a token of their own. */
   const SECRET = 'a'.repeat(64);
   const VARIABLE = '$STELLWERK_TOKEN';
-  const claudeHooks = (header: boolean, absent: string[] = [], questions = true, token = hookToken(SECRET)) => {
-    const headers = { Authorization: `Bearer ${token}`, ...(header ? { 'X-Stellwerk-App-Session': '$CLAUDE_CODE_HOST_SESSION_ID' } : {}) };
+  /** `header`: both ids, only the app's (as up to 0.20.0), or none. */
+  const claudeHooks = (header: boolean | 'app', absent: string[] = [], questions = true, token = hookToken(SECRET)) => {
+    const headers = { Authorization: `Bearer ${token}`, ...(header ? { 'X-Stellwerk-App-Session': '$CLAUDE_CODE_HOST_SESSION_ID' } : {}), ...(header === true ? { 'X-Stellwerk-T3-Thread': '$T3CODE_THREAD_ID' } : {}) };
     const group = { hooks: [{ type: 'http', url: 'http://127.0.0.1:4780/hooks/claude-code', headers }] };
     const events = Object.keys(stellwerkHooks(4780, token)).filter((event) => !absent.includes(event));
     const own = { matcher: 'AskUserQuestion', hooks: [{ type: 'http', url: 'http://127.0.0.1:4780/hooks/claude-code/question', headers }] };
@@ -172,7 +173,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
   const codexHooks = (version: string | null) => (dir: string) =>
     JSON.stringify({ hooks: stellwerkCodexHooks(version === null ? inPlace(dir) : `C:\\Users\\dev\\AppData\\Local\\stellwerk\\releases\\stellwerk-${version}\\dist\\codex\\hook.js`) });
   /** `codex`: the version whose forwarder lies at its place, or whose own folder the hooks still name. */
-  const everything = (versions: { log: string; task: string; codex: string; codexInFolder?: boolean }, header = true) => ({
+  const everything = (versions: { log: string; task: string; codex: string; codexInFolder?: boolean }, header: boolean | 'app' = true) => ({
     tasks: { [HUB_TASK]: release(versions.task), [DISPLAY_TASK]: '<Task/>' },
     files: {
       'local/stellwerk/token': `${SECRET}\n`,
@@ -207,6 +208,13 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.match(outcome.output, /!! {2}Display: closed \(task running\)\. Open it: stellwerk start/);
     assert.match(outcome.output, /4 things need doing/);
     assert.deepEqual(outcome.actions, []);
+  });
+
+  test('status: hooks from before 0.21.0 do not name the thread in T3 Code, which is one thing to do', async () => {
+    const outcome = await control('status', everything({ log: '9.9.9', task: '9.9.9', codex: '9.9.9' }, 'app'));
+    assert.equal(outcome.status, 1, outcome.output);
+    assert.match(outcome.output, /!! {2}Claude Code: the hooks do not name the thread in T3 Code yet, new in 0\.21\.0\. Run stellwerk hooks install/);
+    assert.match(outcome.output, /1 thing needs doing/);
   });
 
   test("status: a forwarder that is missing, or not the one of the hub's version, is named with what to do", async () => {

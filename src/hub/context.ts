@@ -57,6 +57,8 @@ const MAX_NAME = 200;
 const MAX_FIRST_LINE = 128 * 1024;
 /** What Codex' command line writes as the originator of its transcripts; the app writes others. */
 export const CODEX_TERMINAL_ORIGINATORS: ReadonlySet<string> = new Set(['codex-tui']);
+/** What T3 Code has Codex write there. */
+export const T3_ORIGINATOR = 'T3 Code';
 /** Sessions whose transcript's first line was read, so it is read once; bounded. */
 const MAX_ORIGINS = 1000;
 /** Transcripts whose reviewer is remembered; bounded. */
@@ -164,7 +166,7 @@ export function codexReviewerOfLine(line: string): string | null {
   return typeof reviewer === 'string' && reviewer.length <= 100 ? reviewer : null;
 }
 
-/** Who wrote a Codex transcript, from its first line (session_meta): "codex-tui" for the command line. */
+/** Who wrote a Codex transcript, from its first line (session_meta): "codex-tui" for the command line, "T3 Code" for that app. */
 export function codexOriginatorOfLine(line: string): string | null {
   if (!line.includes('"session_meta"')) return null;
   const entry = parseObject(line);
@@ -302,6 +304,8 @@ export interface ContextReaderOptions {
   onReviewer?: (sessionId: string, auto: boolean) => void;
   /** A Codex session that runs in Codex' command line, as its transcript's first line says; asked once. */
   onTerminal?: (sessionId: string) => void;
+  /** A Codex session that T3 Code started. */
+  onT3Code?: (sessionId: string) => void;
   log?: (line: string) => void;
   intervalMs?: number;
 }
@@ -387,14 +391,16 @@ export class ContextReader {
     if (name && !this.stopped) this.options.onName(sessionId, name);
   }
 
-  /** Once per session: whether Codex' command line wrote its transcript (only the first line's originator). */
+  /** Once per session: whether Codex' command line or T3 Code wrote its transcript (only the first line's originator). */
   private async readOrigin(sessionId: string, file: string): Promise<void> {
-    if (!this.options.onTerminal || this.origins.has(sessionId)) return;
+    if ((!this.options.onTerminal && !this.options.onT3Code) || this.origins.has(sessionId)) return;
     this.origins.add(sessionId);
     if (this.origins.size > MAX_ORIGINS) this.origins.delete(this.origins.values().next().value!);
     const line = await readFirstLine(file);
     const originator = line === null ? null : codexOriginatorOfLine(line);
-    if (originator !== null && CODEX_TERMINAL_ORIGINATORS.has(originator) && !this.stopped) this.options.onTerminal(sessionId);
+    if (originator === null || this.stopped) return;
+    if (CODEX_TERMINAL_ORIGINATORS.has(originator)) this.options.onTerminal?.(sessionId);
+    else if (originator === T3_ORIGINATOR) this.options.onT3Code?.(sessionId);
   }
 
   /** Who approves in a Codex session ("user", "auto_review", …); null when it cannot be read. */

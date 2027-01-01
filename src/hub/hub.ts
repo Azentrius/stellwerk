@@ -43,7 +43,7 @@ import { GitHubWatcher, newerRelease } from './github.ts';
 import { HardwareWatcher, type HardwareTask } from './hardware.ts';
 import { UptimeKumaWatcher } from './kuma.ts';
 import { isOther, parseHookInput, type HookEvent, type PermissionRequestEvent } from './hook-input.ts';
-import { APP_SESSION, isOpenableLink, issueLink, monitorLink, openWithSystem, pullLink, sessionLink } from './links.ts';
+import { APP_SESSION, isOpenableLink, issueLink, monitorLink, openWithSystem, pullLink, sessionLink, T3_ID, type T3Code } from './links.ts';
 import { PlanBook, claudePlanOfHook, claudeWindowOfHook } from './plans.ts';
 import { QUESTION_TOOL, answersOf, questionsOf } from './questions.ts';
 import { SessionFile } from './sessions.ts';
@@ -114,6 +114,8 @@ export interface HubOptions {
   codexHoldMs?: number;
   /** Hold time for Claude's questions, which come through a hook of their own. Defaults to holdMs. */
   questionHoldMs?: number;
+  /** How a tap opens a thread of T3 Code (`stellwerk t3code install`); null: not set up. */
+  t3Code?: T3Code | null;
   /** How long an answer sent may stay without Claude Code's confirmation (tests). */
   confirmMs?: number;
   scale: number;
@@ -244,6 +246,11 @@ const clientMessage = z.discriminatedUnion('type', [decideMessage, answerMessage
 
 /** The header with the Claude desktop app's own id of a session (CLAUDE_CODE_HOST_SESSION_ID). */
 export const APP_SESSION_HEADER = 'x-stellwerk-app-session';
+/** T3 Code's own id of the thread a Claude session belongs to. */
+export const T3_THREAD_HEADER = 'x-stellwerk-t3-thread';
+/** What started Claude Code, and what T3 Code says there for the sessions it starts itself. */
+export const ENTRYPOINT_HEADER = 'x-stellwerk-entrypoint';
+const T3_ENTRYPOINT = 't3-code';
 /** At most one link opened in this time: a tap opens one thing. */
 const OPEN_EVERY_MS = 1_000;
 
@@ -252,10 +259,16 @@ interface Held {
   timer: NodeJS.Timeout;
 }
 
+/**
+ * Where a Claude session runs, by the id it has there; `asks`: something else shows its questions at the same time.
+ * In a terminal inside T3 Code that is not known, so nobody there may have to wait for the display.
+ */
+type Place = ({ appSession: string } | { t3Thread: string }) & { asks: boolean };
+
 export async function startHub(options: HubOptions): Promise<Hub> {
   const now = options.now ?? Date.now;
   const log = options.log ?? ((line: string) => console.log(line));
-  const board = new Board();
+  const board = new Board(options.t3Code ?? null);
   const sessionFile = new SessionFile(options.sessionsFile ?? null, log);
   const restored = board.restore(sessionFile.load(), now());
   if (restored > 0) log(`Sessions of the last run: ${restored}, shown as unknown until they report again.`);
@@ -366,6 +379,9 @@ export async function startHub(options: HubOptions): Promise<Hub> {
         },
         onTerminal: (sessionId) => {
           if (board.setTerminal(sessionId)) scheduleBroadcast();
+        },
+        onT3Code: (sessionId) => {
+          if (board.setInT3(sessionId)) scheduleBroadcast();
         },
       })
     : null;
@@ -483,7 +499,7 @@ export async function startHub(options: HubOptions): Promise<Hub> {
         return send(res, 400);
       }
       event = parsed.event;
-      if (onlyQuestions) return holdQuestion(event, res, req.headers[APP_SESSION_HEADER]);
+      if (onlyQuestions) return holdQuestion(event, res, placeOf(req));
       // A session asked the desktop app how much of the plan's limits is used: the answer is in this event.
       const plan = claudePlanOfHook(body, now());
       if (plan && plans.offer(plan)) scheduleBroadcast();
@@ -498,10 +514,10 @@ export async function startHub(options: HubOptions): Promise<Hub> {
         if (project !== null && board.setProject(sessionId, project)) scheduleBroadcast();
       });
     }
-    // The Claude desktop app's own id of the session, which its hooks send along, so a tap can open it there.
-    const appSession = provider === 'claude' ? req.headers[APP_SESSION_HEADER] : undefined;
+    // Where a Claude session runs, which its hooks send along, so a tap can open it there.
+    const place = provider === 'claude' ? placeOf(req) : null;
     const noteApp = () => {
-      if (typeof appSession === 'string' && board.setAppSession(event.session_id, appSession)) scheduleBroadcast();
+      if (place && notePlace(event.session_id, place)) scheduleBroadcast();
     };
     if (!isOther(event) && event.hook_event_name === 'PermissionRequest') {
       holdPermission(event, res, provider);
@@ -521,18 +537,33 @@ export async function startHub(options: HubOptions): Promise<Hub> {
   }
 
   /**
-   * A question of Claude, from the hook only questions have. It stands on the display when it comes from the main
-   * agent of a session in the desktop app, which shows its own card at the same time, and has the form the
-   * display answers. Anything else goes back empty: the hook for all events has it too and tells the display.
+   * Where a Claude session says it runs: in the desktop app, or in T3 Code. The app counts first: started from a
+   * terminal of T3 Code, it passes that thread's id on to sessions which are not in T3 Code. No proof of anything:
+   * it only tells which link to build, and whether something else shows the session's questions as well.
    */
-  function holdQuestion(event: HookEvent, res: http.ServerResponse, appSession: string | string[] | undefined): void {
+  function placeOf(req: http.IncomingMessage): Place | null {
+    const appSession = req.headers[APP_SESSION_HEADER];
+    if (typeof appSession === 'string' && APP_SESSION.test(appSession)) return { appSession, asks: true };
+    const t3Thread = req.headers[T3_THREAD_HEADER];
+    return typeof t3Thread === 'string' && T3_ID.test(t3Thread) ? { t3Thread, asks: req.headers[ENTRYPOINT_HEADER] === T3_ENTRYPOINT } : null;
+  }
+
+  function notePlace(sessionId: string, place: Place): boolean {
+    return 'appSession' in place ? board.setAppSession(sessionId, place.appSession) : board.setT3Thread(sessionId, place.t3Thread);
+  }
+
+  /**
+   * A question of Claude, from the hook only questions have. It stands on the display when it comes from the main
+   * agent of a session in the desktop app or in T3 Code, which show their own card at the same time, and has the
+   * form the display answers. Anything else goes back empty: the hook for all events has it too and tells the display.
+   */
+  function holdQuestion(event: HookEvent, res: http.ServerResponse, place: Place | null): void {
     const asks = !isOther(event) && event.hook_event_name === 'PermissionRequest' && event.tool_name === QUESTION_TOOL ? event : null;
-    const inApp = typeof appSession === 'string' && APP_SESSION.test(appSession);
-    const questions = asks && inApp && asks.agent_id === undefined && !asks.mcp_server ? questionsOf(asks.tool_input) : null;
+    const questions = asks && place?.asks && asks.agent_id === undefined && !asks.mcp_server ? questionsOf(asks.tool_input) : null;
     // The same question twice at once: nobody could tell which of them was answered.
     if (!asks || !questions || board.asksAgain(asks)) return send(res, 200);
     hold(asks, res, 'claude', options.questionHoldMs ?? options.holdMs, questions);
-    if (inApp) board.setAppSession(asks.session_id, appSession);
+    if (place) notePlace(asks.session_id, place);
   }
 
   function holdPermission(event: PermissionRequestEvent, res: http.ServerResponse, provider: Provider): void {
@@ -742,8 +773,8 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     let opened: OpenedIn = 'browser';
     if ('session' in target) {
       const session = board.session(target.session);
-      link = session ? sessionLink(session) : null;
-      if (session) opened = session.provider;
+      link = session ? sessionLink(session, options.t3Code ?? null) : null;
+      if (session) opened = session.inT3 ? 't3' : session.provider;
     } else if ('issue' in target && options.github && github?.issues?.some((i) => i.repo === target.repo && i.number === target.issue)) {
       link = issueLink(options.github.owner, target.repo, target.issue);
     } else if ('number' in target && options.github && github?.pullRequests.some((pr) => pr.repo === target.repo && pr.number === target.number)) {

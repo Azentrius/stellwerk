@@ -27,6 +27,8 @@ const savedSession = z.object({
     .nullable()
     .optional(),
   appSession: z.string().max(100).nullable().optional(),
+  inT3: z.boolean().optional(),
+  t3Thread: z.string().max(100).nullable().optional(),
   startedAt: z.number().nonnegative().nullable().optional(),
   lastActivity: z.number().nonnegative(),
 });

@@ -10,24 +10,54 @@ import { APP_SESSION, isOpenableLink, issueLink, linkOpener, monitorLink, openWi
 
 const CODEX = '01a16862-8f6e-75f1-bd2e-ebb5eba616ff';
 const APP = 'local_a50b48e9-658d-487b-b484-a0fec652f2bf';
+const OUTSIDE_T3 = { inT3: false, t3Thread: null };
+const ENVIRONMENT = '0f5b1a52-3c1d-4f0e-9a77-5d2f1c7e8b90';
+const THREAD = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
 test('a Claude session opens in the desktop app by the id the app gave it; without one, nowhere', () => {
-  assert.equal(sessionLink({ id: 'f3c1e9d2-0000-4000-8000-000000000001', provider: 'claude', terminal: false, appSession: APP }), `claude://claude.ai/epitaxy/${APP}`);
-  assert.equal(sessionLink({ id: 'f3c1e9d2-0000-4000-8000-000000000001', provider: 'claude', terminal: false, appSession: null }), null, 'Claude Code in a terminal');
+  assert.equal(sessionLink({ ...OUTSIDE_T3, id: 'f3c1e9d2-0000-4000-8000-000000000001', provider: 'claude', terminal: false, appSession: APP }), `claude://claude.ai/epitaxy/${APP}`);
+  assert.equal(sessionLink({ ...OUTSIDE_T3, id: 'f3c1e9d2-0000-4000-8000-000000000001', provider: 'claude', terminal: false, appSession: null }), null, 'Claude Code in a terminal');
   for (const forged of ['local_', 'local_a b', 'local_x/../../evil', 'https://example.com', `${APP}&x=1`, 'local_"x"', `local_${'a'.repeat(65)}`]) {
     assert.equal(APP_SESSION.test(forged), false, forged);
-    assert.equal(sessionLink({ id: 's', provider: 'claude', terminal: false, appSession: forged }), null, forged);
+    assert.equal(sessionLink({ ...OUTSIDE_T3, id: 's', provider: 'claude', terminal: false, appSession: forged }), null, forged);
   }
 });
 
 test("a Codex chat opens in the Codex app by its thread; Codex' command line and odd ids open nothing", () => {
-  assert.equal(sessionLink({ id: CODEX, provider: 'codex', terminal: false, appSession: null }), `codex://threads/${CODEX}`);
-  assert.equal(sessionLink({ id: CODEX, provider: 'codex', terminal: true, appSession: null }), null, 'runs in a terminal');
+  assert.equal(sessionLink({ ...OUTSIDE_T3, id: CODEX, provider: 'codex', terminal: false, appSession: null }), `codex://threads/${CODEX}`);
+  assert.equal(sessionLink({ ...OUTSIDE_T3, id: CODEX, provider: 'codex', terminal: true, appSession: null }), null, 'runs in a terminal');
   for (const id of ['codex-1', `${CODEX}/x`, CODEX.toUpperCase(), ` ${CODEX}`]) {
-    assert.equal(sessionLink({ id, provider: 'codex', terminal: false, appSession: null }), null, id);
+    assert.equal(sessionLink({ ...OUTSIDE_T3, id, provider: 'codex', terminal: false, appSession: null }), null, id);
   }
   // A Codex session's app id, should one come, counts for nothing.
-  assert.equal(sessionLink({ id: 'x', provider: 'codex', terminal: false, appSession: APP }), null);
+  assert.equal(sessionLink({ ...OUTSIDE_T3, id: 'x', provider: 'codex', terminal: false, appSession: APP }), null);
+});
+
+test('a session of T3 Code opens its thread there, in the desktop app or on the page of this computer', () => {
+  const claude = { id: 's', provider: 'claude', terminal: false, appSession: null, inT3: true, t3Thread: THREAD } as const;
+  const inApp = { environment: ENVIRONMENT, port: 3773, open: 'app' } as const;
+  assert.equal(sessionLink(claude, inApp), `t3code://threads/${ENVIRONMENT}/${THREAD}`);
+  assert.equal(sessionLink(claude, { ...inApp, open: 'browser' }), `http://127.0.0.1:3773/${ENVIRONMENT}/${THREAD}`);
+  for (const open of ['app', 'browser'] as const) assert.equal(isOpenableLink(sessionLink(claude, { ...inApp, open })!), true);
+  assert.equal(sessionLink(claude), null, 'not set up');
+  // Codex does not tell its thread there, and the Codex app would be the wrong place.
+  assert.equal(sessionLink({ id: CODEX, provider: 'codex', terminal: false, appSession: null, inT3: true, t3Thread: null }, inApp), null);
+  for (const forged of ['', 'thread:delegated-task:1', `${THREAD}?prompt=x`, `${THREAD}#x`, `../${THREAD}`, THREAD.toUpperCase()]) {
+    assert.equal(sessionLink({ ...claude, t3Thread: forged }, inApp), null, forged);
+    assert.equal(sessionLink(claude, { ...inApp, environment: forged }), null, forged);
+  }
+  for (const port of [0, 70_000, 1.5]) assert.equal(sessionLink(claude, { ...inApp, open: 'browser', port }), null, String(port));
+  for (const link of [
+    `t3code://threads/${ENVIRONMENT}/${THREAD}?prompt=x`,
+    `t3code://threads/${ENVIRONMENT}`,
+    `t3code://pair/${ENVIRONMENT}/${THREAD}`,
+    `http://127.0.0.1:3773/${ENVIRONMENT}/${THREAD}?prompt=x`,
+    `http://127.0.0.1:3773/pair#token=x`,
+    `http://127.0.0.2:3773/${ENVIRONMENT}/${THREAD}`,
+    `http://localhost:3773/${ENVIRONMENT}/${THREAD}`,
+  ]) {
+    assert.equal(isOpenableLink(link), false, link);
+  }
 });
 
 test('a pull request opens on github.com, only with plain names and a number', () => {

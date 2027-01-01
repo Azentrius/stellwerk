@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.21.0 – 2027-01-02
+
+Sessions you run in T3 Code say so, and a tap opens them there.
+
+- **T3 Code is named.** Claude and Codex run the same hooks in T3 Code, so their sessions were on the display already.
+  Their details now say "Claude · T3 Code", and the third button of their cards "In T3 Code".
+- **A tap opens the thread.** `stellwerk t3code install` asks the T3 Code on this computer once for the id of its
+  environment; then a tap opens a Claude session in T3 Code's desktop app, or in the browser with `--open browser`.
+  The hub itself asks T3 Code nothing and has no access to it. T3 Code marks the opened thread as read, and when it was
+  closed it starts and goes on with interrupted threads, as it is set to.
+- **Claude's questions from T3 Code** can be answered on the display, under the same rules as those of the desktop app.
+  T3 Code asks at the same time, and the first answer counts.
+- **Fixed: a Codex session of T3 Code opened in the Codex app**, where it does not belong. Its hooks do not say which
+  thread it is, so it opens nowhere.
+- **The hooks send two values more**: T3 Code's id of the thread and what started Claude Code. Neither reaches the display.
+
+The hooks changed: run `stellwerk hooks install` once after the update.
+
 ## 0.20.0 – 2027-01-01
 
 Whether your plan lasts until its limits start anew, and which step a session is at. And Codex no longer waits for

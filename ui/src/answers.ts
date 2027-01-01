@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { DueSession } from './due.ts';
-import { naming, providerName } from './naming.ts';
+import { appName, naming, providerName } from './naming.ts';
 import { entry } from './dom.ts';
 import type { Texts } from './i18n.ts';
 import { waitingState } from './states.ts';
@@ -28,8 +28,7 @@ export function renderAnswers(list: HTMLElement, taps: TapList, sessions: DueSes
       const fresh = entry('answer entry--short', name, since, session.question ?? project, waitingState(session, texts), {
         extra: extras.get(session.id),
       });
-      const app = providerName(session.provider, session.terminal, texts);
-      return { key: session.id, fresh, tappable: session.openable, hint: texts.openIn(app) };
+      return { key: session.id, fresh, tappable: session.openable, hint: texts.openIn(appName(session, texts)) };
     }),
   );
 }

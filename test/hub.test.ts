@@ -917,6 +917,25 @@ describe('Codex', () => {
     assert.equal((await pending.reply).body, '', 'stopping, the hub gives it back to the terminal');
   });
 
+  test('a session of T3 Code is marked as such, also on its card, and opens nowhere: its thread is not known', async () => {
+    const { codexRoot, transcript } = codexRollout('user');
+    const meta = { timestamp: RECORDED_AT, type: 'session_meta', payload: { id: 'codex-1', originator: 'T3 Code', cli_version: '0.180.0' } };
+    fs.writeFileSync(transcript, `${JSON.stringify(meta)}\n${fs.readFileSync(transcript, 'utf8')}`);
+    const { port, hub } = await startTestHub({ context: { root: codexRoot, codexRoot, intervalMs: 20 } });
+    const screen = await display(port);
+    const session_id = '01a16862-8f6e-75f1-bd2e-ebb5eba616ff';
+    await codexHook(port, { session_id, hook_event_name: 'UserPromptSubmit', transcript_path: transcript, prompt: 'x' }).reply;
+    const session = (await screen.state((s) => s.sessions[0]?.inT3 === true)).sessions[0]!;
+    assert.deepEqual([session.provider, session.terminal, session.openable], ['codex', false, false], 'the Codex app would be the wrong place');
+    const pending = codexHook(port, { session_id, hook_event_name: 'PermissionRequest', transcript_path: transcript, tool_name: 'Bash', tool_input: { command: 'ls' } });
+    const card = (await screen.state((s) => s.permissions.length === 1)).permissions[0]!;
+    assert.equal(card.inT3, true);
+    screen.decide(card.id, 'allow');
+    assert.match((await pending.reply).body, /"behavior":"allow"/);
+    screen.close();
+    await hub.close();
+  });
+
   test('after its own hold time the request goes back empty, so the Codex app shows its card', async () => {
     const { codexRoot, transcript } = codexRollout('user');
     const { port } = await startTestHub({ codexHoldMs: 150, context: { root: codexRoot, codexRoot } });
@@ -1682,6 +1701,63 @@ describe('opening from the display', () => {
     screen.close();
     await hub.close();
     await Promise.all([forged.reply.catch(() => null), asking.reply.catch(() => null)]);
+  });
+
+  test('a Claude session of T3 Code opens its thread there, by the id its hooks sent', async () => {
+    const t3Code = { environment: '0f5b1a52-3c1d-4f0e-9a77-5d2f1c7e8b90', port: 3773, open: 'app' } as const;
+    const T3_THREAD = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const inT3 = (port: number, session: string, thread: string, appSession = '') =>
+      call(port, {
+        headers: { ...AUTH, 'X-Stellwerk-App-Session': appSession, 'X-Stellwerk-T3-Thread': thread },
+        body: { session_id: session, cwd: 'C:\\x', hook_event_name: 'UserPromptSubmit', prompt: 'x' },
+      }).reply;
+    const opened: string[] = [];
+    const sessionsFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stellwerk-hub-')), 'sessions.json');
+    const first = await startTestHub({ open: (link) => opened.push(link), t3Code, sessionsFile });
+    const screen = await display(first.port);
+    await inT3(first.port, 'thread', T3_THREAD);
+    await inT3(first.port, 'forged', `${T3_THREAD}?prompt=x`);
+    // Started from a terminal of T3 Code, the desktop app passes that thread's id on: the app is where it runs.
+    await inT3(first.port, 'app', T3_THREAD, APP);
+    await codexPrompt(first.port, THREAD, { 'X-Stellwerk-T3-Thread': T3_THREAD });
+    const state = await screen.state((s) => s.sessions.length === 4);
+    assert.deepEqual(Object.fromEntries(state.sessions.map((s) => [s.id, [s.inT3, s.openable]])), {
+      thread: [true, true],
+      forged: [false, false],
+      app: [false, true],
+      [THREAD]: [false, true],
+    });
+    assert.ok(!JSON.stringify(state).includes(T3_THREAD), 'the id stays in the hub');
+    const reply = answer(screen);
+    await open(screen, { session: 'thread' });
+    assert.deepEqual(await reply, { type: 'open-result', ok: true, opened: 't3' });
+    assert.deepEqual(opened, [`t3code://threads/${t3Code.environment}/${T3_THREAD}`]);
+    screen.close();
+    await first.hub.close();
+
+    // Known after a restart as well; gone on in the desktop app, it opens there.
+    const second = await startTestHub({ open: (link) => opened.push(link), t3Code, sessionsFile });
+    const again = await display(second.port);
+    assert.deepEqual((await again.state((s) => s.sessions.length === 4)).sessions.filter((s) => s.inT3).map((s) => [s.id, s.openable]), [['thread', true]]);
+    await inT3(second.port, 'thread', T3_THREAD, APP);
+    await again.state((s) => s.sessions.every((x) => !x.inT3));
+    assert.deepEqual(second.hub.board.session('thread'), { id: 'thread', provider: 'claude', terminal: false, appSession: APP, inT3: false, t3Thread: null });
+    again.close();
+  });
+
+  test('without `stellwerk t3code install` a session of T3 Code is named as such and opens nowhere', async () => {
+    const { port } = await startTestHub({ open: () => assert.fail('nothing opens') });
+    const screen = await display(port);
+    await call(port, {
+      headers: { ...AUTH, 'X-Stellwerk-T3-Thread': '7c9e6679-7425-40de-944b-e07fc1f90ae7' },
+      body: { session_id: 's', cwd: 'C:\\x', hook_event_name: 'UserPromptSubmit', prompt: 'x' },
+    }).reply;
+    const session = (await screen.state((s) => s.sessions.length === 1)).sessions[0]!;
+    assert.deepEqual([session.inT3, session.openable], [true, false]);
+    const reply = answer(screen);
+    await open(screen, { session: 's' });
+    assert.deepEqual(await reply, { type: 'open-result', ok: false, reason: 'unknown' });
+    screen.close();
   });
 
   test('a Codex chat opens in the Codex app; a session of its command line does not', async () => {
