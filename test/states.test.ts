@@ -128,7 +128,7 @@ test('checks stand as an icon alone in the list: each but "none" has one, and th
 });
 
 test('every agent says whose it is, all alike, with a short time', () => {
-  for (const texts of languages) assert.deepEqual(texts.providers, { claude: 'Claude', codex: 'Codex' });
+  for (const texts of languages) assert.deepEqual(texts.providers, { claude: 'Claude', codex: 'Codex', cursor: 'Cursor' });
   assert.equal(elapsed(500, en), 'now');
   assert.equal(elapsed(12_000, en), '12 s');
   assert.equal(elapsed(4 * 60_000 + 5_000, en), '4 min');

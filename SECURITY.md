@@ -10,7 +10,7 @@ Report them privately through GitHub instead:
 
 Please include:
 
-- what is affected (hub, display, hook setup, Codex forwarder, firewall rule,
+- what is affected (hub, display, hook setup, forwarders of Codex and Cursor, firewall rule,
   `stellwerk update`, `autostart`, hardware monitor setup; version or
   commit),
 - steps to reproduce,
@@ -186,11 +186,19 @@ reachable only from the machine it runs on and only by the display it serves:
   command, never what the file holds: whoever can write to your user folder
   could change it, as before in the folder of a release. On macOS and Linux
   the command names node with its full path and quotes both for the shell;
+- Cursor's events come the same way, through a forwarder of their own
+  (`%LOCALAPPDATA%\stellwerk\cursor`), to an endpoint that takes only four
+  kinds of reports and refuses everything else: nothing that arrives there
+  can become a request, be held or be allowed. The forwarder passes on the
+  event, the session's id, folder and model, how a turn ended and the end of
+  an answer, and nothing else of what Cursor hands its hooks (the account's
+  e-mail address, prompts, commands, output, the transcript's path). It
+  prints nothing and always ends with 0, so it decides nothing in Cursor;
 - `stellwerk update` takes a release you downloaded only if it matches the
   `SHA256SUMS` next to it, unpacks it into its own folder (refusing any file
   name that would leave it), runs `npm ci --omit=dev` there and the new
-  version's `autostart install` (and `codex install` when Codex' hooks run
-  Stellwerk's forwarder, which it renews), with fixed arguments and no shell;
+  version's `autostart install` (and `codex install` or `cursor install` when
+  those hooks run Stellwerk's forwarder, which it renews), with fixed arguments and no shell;
   it ends and runs only the hub's own task, and the display's when the
   display moves to another screen, and removes only folders named
   `stellwerk-X.Y.Z` in its own releases folder that neither Codex' hooks nor
@@ -237,6 +245,9 @@ Reports are particularly welcome for:
 - the forwarder printing anything but the hub's answer, sending the token
   elsewhere, or making Codex wait beyond its hook timeout; `stellwerk codex
   install` or `uninstall` changing more of Codex' hooks than Stellwerk's own,
+- Cursor's forwarder printing anything or passing on more than named above, a
+  card or a decision that comes from Cursor's endpoint, or `stellwerk cursor
+  install` or `uninstall` changing more of Cursor's hooks than Stellwerk's own,
 - the hub opening anything else than those seven forms of links, a link the
   display wrote, or a session or pull request it does not show; or the
   desktop app's or T3 Code's id of a session reaching the display,

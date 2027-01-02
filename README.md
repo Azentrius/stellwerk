@@ -84,6 +84,8 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   among the others, marked "Codex" and "Codex CLI" (see [Codex](#codex)).
 - **T3 Code, if you like.** The Claude and Codex sessions you run in T3 Code appear with their approvals and
   Claude's questions as well, and a tap opens a Claude session there (see [T3 Code](#t3-code)).
+- **Cursor, if you like.** Whether Cursor works or is done stands among the others, with its last words. Its requests and
+  questions stay in Cursor (see [Cursor](#cursor)).
 - **Plan usage.** How much of your Claude and Codex plans' limits is used, and until when a limit lasts that will
   not last until it starts anew, from local sources only (see [Plan usage](#plan-usage)).
 - **Open pull requests, if you like.** With a read-only GitHub token, the open pull requests of one
@@ -124,7 +126,7 @@ requests right there. Like a dispatcher who sees every train on the track diagra
   desktop app in the app, a chat of the Codex app in Codex, a Claude session of T3 Code in T3 Code. A session waiting for an answer opens there
   with a tap, a pull request, an issue and a failing monitor's page in Uptime Kuma in your default browser. The display says at once where it opens ("Opening
   in Codex …"), as an app may take a few seconds to show it. The hub opens only these kinds of links,
-  in seven fixed forms it builds itself (see [Safety](#safety)). Claude Code in a terminal and Codex' command line have no app to open.
+  in seven fixed forms it builds itself (see [Safety](#safety)). Claude Code in a terminal and Codex' command line have no app to open, and Cursor has no link to a session.
   The desktop app's sessions need the hooks of 0.7.0 or later (`stellwerk hooks install`), which send the
   app's own id of the session along.
 - **At rest when nothing is new.** After 10 minutes with nothing new and no open request the display
@@ -142,7 +144,7 @@ requests right there. Like a dispatcher who sees every train on the track diagra
 - Windows 10 or 11. On macOS and Linux Stellwerk is set up by hand so far, see [macOS and Linux](#macos-and-linux)
 - Node.js 24 (LTS)
 - Claude Code: the Claude desktop app or the command line
-- Optional: the Codex app or its command line
+- Optional: the Codex app or its command line, Cursor
 - Microsoft Edge or Chrome for the display (any Chromium browser works)
 
 ## Installation
@@ -151,10 +153,10 @@ From a [release](https://github.com/Azentrius/stellwerk/releases): download `ste
 `SHA256SUMS`, then in PowerShell (replace the version):
 
 ```powershell
-(Get-FileHash stellwerk-0.21.0.zip).Hash    # must match the line in SHA256SUMS
-gh attestation verify stellwerk-0.21.0.zip --repo Azentrius/stellwerk    # optional, needs gh
-Expand-Archive stellwerk-0.21.0.zip -DestinationPath .
-cd stellwerk-0.21.0
+(Get-FileHash stellwerk-0.22.0.zip).Hash    # must match the line in SHA256SUMS
+gh attestation verify stellwerk-0.22.0.zip --repo Azentrius/stellwerk    # optional, needs gh
+Expand-Archive stellwerk-0.22.0.zip -DestinationPath .
+cd stellwerk-0.22.0
 npm ci --omit=dev
 npm link        # optional: makes the command `stellwerk` available everywhere
 ```
@@ -177,7 +179,7 @@ Then set it up in one go:
 stellwerk setup
 ```
 
-It connects Claude Code, and Codex when it is used here, adds the start with Windows (see
+It connects Claude Code, and Codex and Cursor when they are used here, adds the start with Windows (see
 [Start with Windows](#start-with-windows)), starts Stellwerk and says how it stands. Each step shows
 what it changes and asks first; `--yes` answers yes to all of them, `--screen <number>` picks the
 display's screen. In a terminal opened as administrator it also adds the firewall rule and sets up
@@ -209,12 +211,12 @@ Or step by step, without the start with Windows:
 Download the new release's `stellwerk-VERSION.zip` and `SHA256SUMS` into one folder, then:
 
 ```powershell
-stellwerk update stellwerk-0.21.0.zip
+stellwerk update stellwerk-0.22.0.zip
 ```
 
 It checks the zip against `SHA256SUMS`, unpacks it into a folder of its own
 (`%LOCALAPPDATA%\stellwerk\releases\stellwerk-VERSION`), runs `npm ci --omit=dev` there and points the
-two logon tasks at it. Then it renews the forwarder of Codex' hooks, if they run Stellwerk's, starts the
+two logon tasks at it. Then it renews the forwarders of Codex' and Cursor's hooks, if they run Stellwerk's, starts the
 hub again from the new version, and removes the previous releases; `--keep-previous` keeps them. It lists
 all of this before it asks. On its screen the display loads the new page by itself. Stellwerk downloads
 nothing itself. Settings, token and keys stay where they are, and so do Codex' hooks: since 0.13.1 they
@@ -230,12 +232,13 @@ windows stay open. It stops as well when Task Scheduler
 cannot read the display task; only a task it reports as missing makes the update a first setup. And it
 stops when Codex' `hooks.json` is there but cannot be read or is no JSON object, as it might still run
 a previous release's forwarder; if the file cannot be read only at the end, the previous releases stay.
+Cursor's `hooks.json` stops it in the same way, but only when Cursor is connected.
 
 If you made the command `stellwerk` available with `npm link`, it still runs the version it was linked
 from. Run `npm link` in the new release's folder, so it runs the new one:
 
 ```powershell
-cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.21.0"
+cd "$env:LOCALAPPDATA\stellwerk\releases\stellwerk-0.22.0"
 npm link
 ```
 
@@ -258,12 +261,13 @@ then in a terminal:
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-unzip stellwerk-0.21.0.zip
-cd stellwerk-0.21.0
+unzip stellwerk-0.22.0.zip
+cd stellwerk-0.22.0
 npm ci --omit=dev
 npm link                    # makes the command `stellwerk` available; may need sudo
 stellwerk hooks install     # Claude Code
 stellwerk codex install     # Codex, if you use it; then allow the hooks there, once
+stellwerk cursor install    # Cursor, if you use it
 stellwerk serve             # in a terminal that stays open
 ```
 
@@ -278,20 +282,20 @@ full screen. `stellwerk status` says how it stands and what is left to do.
   | Linux | `~/.config/stellwerk` (or in `$XDG_CONFIG_HOME`) | `~/.local/state/stellwerk` (or in `$XDG_STATE_HOME`) |
 
   Only you can open them: folders have mode 700, files 600. The hub closes what was open before and says so, and
-  it does not start when it cannot. Claude Code and Codex keep their own files in `~/.claude` and `~/.codex`.
+  it does not start when it cannot. Claude Code, Codex and Cursor keep their own files in `~/.claude`, `~/.codex` and `~/.cursor`.
 - **On Linux take a browser from a package, not a snap.** A browser installed as a snap (Ubuntu's Chromium, for
   example) must not read hidden folders, and the start file lies in one.
 - **Claude Code's sandbox.** When it is on (`sandbox.enabled`), add `127.0.0.1` to `sandbox.network.allowedDomains`
   in Claude Code's settings, as its documentation asks for HTTP hooks. `stellwerk status` says so when it is missing.
-- **Codex' hooks name node with its full path,** because apps started from the Dock or a menu often do not find it
+- **Codex' and Cursor's hooks name node with its full path,** because apps started from the Dock or a menu often do not find it
   otherwise. When you remove that node (say, an old version of nvm), `stellwerk status` says so; run
-  `stellwerk codex install` then and allow the hooks in Codex again.
+  `stellwerk codex install` then and allow the hooks in Codex again, and `stellwerk cursor install`.
 - **No firewall rule.** The hub listens on `127.0.0.1` only, which other computers cannot reach; here that is the
   only layer.
 - **To update,** unpack the new release, run `npm ci --omit=dev` and `npm link` in its folder, end the hub with
   Ctrl+C and start it again.
-- **To remove it,** end the hub, then run `stellwerk hooks uninstall`, `stellwerk codex uninstall` and
-  `npm rm -g stellwerk`, and delete the folders above.
+- **To remove it,** end the hub, then run `stellwerk hooks uninstall`, `stellwerk codex uninstall`,
+  `stellwerk cursor uninstall` and `npm rm -g stellwerk`, and delete the folders above.
 
 Only on Windows so far: `setup`, `teardown`, `start`, `stop`, `restart`, `update`, the start at logon (`autostart`)
 and the hardware values. Each of these commands says the way by hand.
@@ -326,7 +330,7 @@ stellwerk restart
 
 `stellwerk status` shows what runs and what is set up, and changes nothing: whether the hub answers and
 which release it and its task run, the display, LibreHardwareMonitor, and whether the hooks of Claude
-Code and Codex point at the running release. What needs doing is marked `!!`, with the command for it.
+Code, Codex and Cursor point at the running release. What needs doing is marked `!!`, with the command for it.
 
 The other three run or end the tasks in order, without administrator rights: the hub first, then the display;
 stopping the other way round. The hub runs LibreHardwareMonitor while it runs, when it is set up (see
@@ -616,6 +620,40 @@ What to know:
 - An account of Claude in T3 Code with a home folder of its own does not read your `settings.json`, so its sessions do
   not come to the display. Other agents in T3 Code do not either.
 
+## Cursor
+
+Optional. Stellwerk shows the sessions of Cursor too, whose desktop app is also called Grok Build:
+
+```powershell
+stellwerk cursor install
+```
+
+It shows what it adds to `%USERPROFILE%\.cursor\hooks.json` and asks first: a command hook for four of Cursor's events
+(you send a prompt, an answer, the end of a turn, the end of a session) that runs Stellwerk's forwarder (`node
+%LOCALAPPDATA%\stellwerk\cursor\hook.mjs`, with the folder written out). Hooks of others stay as they are. Then restart
+Cursor.
+
+The display shows when Cursor works, when it is done and with which last words, and when a turn was stopped or ended at
+an error. The session has the name of its folder, since Cursor's hooks carry none of its own.
+
+What to know:
+
+- **There are no cards for Cursor, and the display cannot tell whether it waits for you.** Cursor has hooks that run
+  before every command, but none for the moment it asks. So while it asks you something, it stands there as working. A
+  session's details say so.
+- **After an hour at work without a word** a session is shown as unknown, as Cursor may have been closed: it did not
+  report the end of a session when we tried it. The next event brings it back.
+- **Cursor waits for its hooks.** Most of that is the shell it starts for each of them: about half a second on the
+  Windows computer we tried. So Stellwerk has none at its tools, and a turn costs that time at its start and its end.
+- **Little leaves the forwarder.** Cursor hands every hook the e-mail address of your account, and prompts with it. Only
+  the event, the session's id, its folder and model, how a turn ended and the end of an answer go to the hub.
+- **No context, no step, nothing to open.** The token counts at the end of a turn add up all its requests, which is not
+  how full the context is. And Cursor registers no link that leads to a session.
+- Tried with Cursor's desktop app 3.37 on Windows. Not tried: its command line (`cursor-agent`), macOS and Linux.
+  Sessions of Grok's command line, which reads the same hooks, are left out.
+
+`stellwerk cursor uninstall` removes exactly these hooks and the forwarder.
+
 ## Plan usage
 
 Below the hardware the status column shows how much of your plans' limits is used: one row per window
@@ -794,6 +832,7 @@ The places on Windows; [macOS and Linux](#macos-and-linux) have the same files i
 | `%LOCALAPPDATA%\stellwerk\uptime-kuma.json` | Since when monitors of Uptime Kuma fail (ids and times only), for the display after a restart |
 | `%LOCALAPPDATA%\stellwerk\hardware.json` | The version of LibreHardwareMonitor `hardware install` set up, to say when a newer one is due |
 | `%LOCALAPPDATA%\stellwerk\codex\hook.mjs` | The forwarder Codex' hooks run, if set up; the same place in every version |
+| `%LOCALAPPDATA%\stellwerk\cursor\hook.mjs` | The forwarder Cursor's hooks run, if set up; the same place in every version |
 | `%LOCALAPPDATA%\stellwerk\releases\` | The releases set up by `stellwerk update`, one folder `stellwerk-X.Y.Z` each |
 | Tasks `Stellwerk hub`, `Stellwerk display` | Start with Windows, in the Task Scheduler |
 | `%USERPROFILE%\.claude\settings.json` | Claude Code's settings with the hooks and their own token; backups next to it as `settings.json.stellwerk-….bak` |
@@ -801,6 +840,7 @@ The places on Windows; [macOS and Linux](#macos-and-linux) have the same files i
 | `C:\Program Files\Stellwerk\LibreHardwareMonitor\` | LibreHardwareMonitor with its settings, if set up |
 | Task `Stellwerk hardware`, firewall rule `Stellwerk-block-inbound-8085` | Its start (run and ended by the hub), and its port closed to other machines |
 | `%USERPROFILE%\.codex\hooks.json` | Codex' hooks with Stellwerk's forwarder, if set up; backups next to it as `hooks.json.stellwerk-….bak` |
+| `%USERPROFILE%\.cursor\hooks.json` | Cursor's hooks with Stellwerk's forwarder, if set up; backups next to it in the same way |
 
 ## Safety
 
@@ -874,6 +914,9 @@ The places on Windows; [macOS and Linux](#macos-and-linux) have the same files i
 - Codex events come through Stellwerk's forwarder to their own endpoint, with the same checks as the
   others (token, content type, `Host`). The forwarder derives the hook token from the token file, talks
   only to `127.0.0.1` and prints only the hub's answer.
+- Cursor's events come through a forwarder of their own to an endpoint that takes only reports: four events, with the
+  same checks. Whatever else arrives there is refused, so nothing from Cursor can become a card or be allowed. This
+  forwarder prints nothing, and it leaves out what Cursor sends along: e-mail address, prompts, commands, their output.
 - `stellwerk update` takes a release only if it matches the `SHA256SUMS` next to it and unpacks it only
   into its own folder in `%LOCALAPPDATA%\stellwerk\releases`; it downloads nothing itself.
 - `stellwerk hardware install` downloads one file, pinned by size and SHA-256, and unpacks it only into

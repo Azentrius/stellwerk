@@ -59,10 +59,11 @@ export interface SessionPlace {
  * A session's place in its app: a Claude session of the desktop app by the app's own id, a chat of the
  * Codex app by its thread, a session of T3 Code by T3 Code's thread. None for Claude Code in a terminal (no app
  * id), for Codex' command line, and for Codex in T3 Code: its hooks do not tell the thread, and the Codex app
- * would be the wrong place.
+ * would be the wrong place. None for Cursor either, which registers no link of its own on Windows.
  */
 export function sessionLink(session: SessionPlace, t3Code: T3Code | null = null): string | null {
   if (session.inT3) return t3Code && session.t3Thread !== null ? threadLink(t3Code, session.t3Thread) : null;
+  if (session.provider === 'cursor') return null;
   if (session.provider === 'codex') return !session.terminal && CODEX_THREAD.test(session.id) ? `codex://threads/${session.id}` : null;
   return session.appSession !== null && APP_SESSION.test(session.appSession) ? `claude://claude.ai/epitaxy/${session.appSession}` : null;
 }

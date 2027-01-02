@@ -43,11 +43,11 @@ model for them. Questions, the first part of stage 22, came earlier and are done
 what the closest alternatives had and Stellwerk had not. Stage 11, which stood first, is done (0.16.0), and so
 is the first step of stage 7 (0.18.0); its other two come once the first was tried on a real Mac and a real Linux.
 Part 7 of stage 12, a session stopped at a blocked action, is done as well (0.19.0), and so are the forecast of stage 9,
-part 8 of stage 12 and with it the steps of stage 14 (0.20.0).
+part 8 of stage 12 and with it the steps of stage 14 (0.20.0). Of stage 8, Cursor is done, as far as its hooks allow (0.22.0).
 
 | # | Stage | Why at this point | Size |
 |---|---|---|---|
-| 1 | 8 – Cursor, Copilot CLI and Grok Build | More agents on the same board | medium |
+| 1 | 8, the rest – Copilot CLI and Grok's command line | More agents on the same board | medium |
 | 2 | 13 – The agents' own numbers | Statusline and OpenTelemetry replace guessing; stage 9 builds on it | large |
 | 3 | 9 – Costs and limits | Needs stage 13's numbers, or its own price table without them | medium |
 | 4 | 14 – Progress and review | Branch and pull request at each session | medium |
@@ -269,6 +269,14 @@ between hub and display, which fixes ways to exhaust the hub's memory or process
 
 ---
 
+## 0.22.0 – Cursor: at work or done ✅
+
+Done in 0.22.0 (see [CHANGELOG](CHANGELOG.md)): the first part of stage 8. A probe on 2027-01-02 with the desktop app on
+Windows showed what its hooks tell: a prompt, an answer, the end of a turn and how it ended. It also showed what they do
+not tell, so the display has no cards for Cursor and says that it cannot know whether Cursor waits.
+
+---
+
 ## 0.21.0 – Sessions of T3 Code ✅
 
 Done in 0.21.0 (see [CHANGELOG](CHANGELOG.md)): not a stage of its own, it came from using both. Claude and Codex run
@@ -458,13 +466,15 @@ Cursor decided on 2026-11-03, Grok Build on 2026-12-29; Copilot CLI proposed. On
 program by now: Cursor's app is called Grok Build since 2026-11-30. Only the command lines are two. Not planned: Gemini CLI and
 Antigravity. Their sessions appear next to the others, marked "Cursor", "Copilot CLI" and "Grok". All three
 run command hooks, so their events come through a forwarder, as Codex' do. Each starts with a probe of the
-real app, as Codex did (stage 5).
+real app, as Codex did (stage 5). Cursor's status is done (0.22.0).
 
-- **Cursor, status first.** Its hooks report a session's start and end, each prompt and tool,
-  subagents and the end of a turn. Approvals are harder: `beforeShellExecution` and
-  `beforeMCPExecution` run before *every* command, not only before those Cursor would ask about.
-  Holding them would slow every command, and Cursor is reported not to honour "ask" in every version.
-  So there are no cards for Cursor until a probe shows a way to hold only what Cursor would ask.
+- **Cursor, status: done in 0.22.0.** Found in the probe: every turn ends with one `stop`, also a stopped one; the end
+  of a session is not reported; the token counts at the end of a turn add up all its requests, so they say nothing about
+  the context; no link leads to a session; each hook costs about half a second. Hence hooks only where a turn begins
+  and ends.
+- **Cursor, approvals: open.** `beforeShellExecution` and `beforeMCPExecution` run before *every* command, not
+  only before those Cursor would ask about, and nothing says when it asks. In the probe it did not ask at all. So there
+  are no cards for Cursor until there is a way to hold only what it would ask.
 - **Cursor's command line** (`cursor-agent`) runs fewer hooks than the editor: in 2026 its forum lists
   shell commands, file edits, tools, `stop` and `sessionStart`. A report from August 2026 says it runs no
   hook at all on Linux while the same version does on macOS. The probe covers the editor and the command
@@ -485,8 +495,7 @@ real app, as Codex did (stage 5).
 - **Or Grok's own session files.** PhoneBox shows Grok's sessions without any hook, from the files under
   `~/.grok/sessions`: folder, state, model, effort and tokens. The probe compares both ways, how soon a change
   shows and what the files leave out. Reading them would be a new source for the hub, a decision of its own.
-- **Context and costs** where transcripts or hooks carry token counts, to be probed. Cursor's
-  `stop` carries some that its documentation does not mention; the probe shows what they count.
+- **Context and costs** where transcripts or hooks carry token counts, to be probed.
 
 ---
 

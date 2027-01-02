@@ -45,6 +45,8 @@ export interface Machine {
   env: NodeJS.ProcessEnv;
   paths: Paths;
   port: number;
+  /** What Node.js needs in front of a program to take the ways of that system, as the command line does. */
+  system: string[];
   /** The running hub, once its console says so (else the test fails with what it said); its output so far. */
   serve(): Promise<Hub>;
   /** The hub that does not start: its end and what it said. */
@@ -118,7 +120,7 @@ export async function machine(work: (m: Machine) => Promise<void>, { posix = fal
     return { status, output };
   };
   try {
-    await work({ dir, env, paths, port, serve, refused, run });
+    await work({ dir, env, paths, port, system, serve, refused, run });
   } finally {
     for (const child of children) if (child.exitCode === null) child.kill('SIGKILL');
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

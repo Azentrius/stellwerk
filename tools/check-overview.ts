@@ -7,7 +7,8 @@
 // state, the project, the model, the effort and the mode, and all of a name too long for two lines. Sessions of
 // the same name are told apart in the list, on a card and among the answers; a compaction is said
 // in grey while it lasts, and the context is empty after it; a session of T3 Code says so in its details and on its
-// card, and a tap has the hub open its thread there (the hub here only writes the link down). An isolated hub with a made-up token; the
+// card, and a tap has the hub open its thread there (the hub here only writes the link down); a session of Cursor
+// says in its details that the display cannot tell whether it waits, and offers nothing to open. An isolated hub with a made-up token; the
 // answers of GitHub and Uptime Kuma are made up here, nothing goes online. Needs the display built (npm run
 // build) and Edge.
 //
@@ -19,6 +20,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { CURSOR_HOOK_PATH } from '../src/config.ts';
 import { displayKey, displayStartPage, startHub } from '../src/hub/hub.ts';
 import { check, openEdge, pause, until, type Edge } from './edge.ts';
 import { hook } from './hooks.ts';
@@ -420,6 +422,40 @@ try {
   await screenshot(browser, shots, 't3-code-card');
   await inT3({ hook_event_name: 'Stop' });
   await t3Request;
+
+  // ---------- a session of Cursor ----------
+  const LAST = 'Both files are written and the tests pass.';
+  const ofCursor = (name: string, more: Record<string, unknown> = {}) =>
+    hook(hub.port, token, 'cursor-1', { hook_event_name: name, folder: '/c:/Projects/harbour-in-cursor', model: 'grok-4.7', ...more }, {}, CURSOR_HOOK_PATH);
+  const cursorRow = () =>
+    browser.evaluate<{ box: Box; icon: string; text: string; details: string; opens: number } | null>(`(() => {
+      const n = [...document.querySelectorAll('#agents .agent')].find((n) => n.querySelector('.entry__name').textContent === 'harbour-in-cursor');
+      if (!n) return null;
+      n.scrollIntoView({ block: 'nearest' });
+      const r = n.querySelector('.entry__name').getBoundingClientRect();
+      return { box: { top: r.top, bottom: r.bottom, left: r.left, right: r.right }, icon: n.querySelector('.entry__icon')?.getAttribute('aria-label') ?? '',
+        text: n.textContent, details: n.querySelector('.agent__details')?.innerText ?? '', opens: n.querySelectorAll('.agent__open').length };
+    })()`);
+  await ofCursor('beforeSubmitPrompt');
+  await until('the session of Cursor is there', cursorRow);
+  await pause(600);
+  await tapOn((await cursorRow())!.box);
+  const cursorOpen = (await until('its details are open', async () => {
+    const row = await cursorRow();
+    return row && row.details !== '' ? row : null;
+  }))!;
+  await screenshot(browser, shots, 'cursor');
+  check(cursorOpen.details.includes('Cursor · grok-4.7'), `its details name Cursor and the model (${JSON.stringify(cursorOpen.details)})`);
+  check(/does not say when it waits for you|auf dich wartet, sieht Stellwerk nicht/.test(cursorOpen.details), 'and say that the display cannot tell whether it waits');
+  check(cursorOpen.opens === 0, 'there is nothing to open');
+  await ofCursor('afterAgentResponse', { text: LAST });
+  await ofCursor('stop', { status: 'completed' });
+  const cursorDone = (await until('it is done with its last words', async () => {
+    const row = await cursorRow();
+    return row?.text.includes(LAST) ? row : null;
+  }))!;
+  check(/^(Newly done|Done|Neu fertig|Fertig)/.test(cursorDone.icon), `and its icon says so ("${cursorDone.icon}")`);
+  await screenshot(browser, shots, 'cursor-done');
 } finally {
   await edge?.close();
   await hub.close();
