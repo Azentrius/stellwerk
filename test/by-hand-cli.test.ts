@@ -13,6 +13,7 @@ import { HOOK_PATH } from '../src/config.ts';
 import { hookToken } from '../src/hub/hub.ts';
 import { stellwerkHooks } from '../src/setup/claude-settings.ts';
 import { nodeOfCommand, shellQuoted, stellwerkCodexCommands } from '../src/setup/codex-settings.ts';
+import { stellwerkCursorCommands } from '../src/setup/cursor-settings.ts';
 import { byHand } from '../src/usage.ts';
 import { hangUp, machine, type Machine } from './support/machine.ts';
 
@@ -84,6 +85,63 @@ describe('Stellwerk set up by hand (macOS and Linux)', { concurrency: true }, ()
       assert.ok(!fs.existsSync(hooksFile(m)) && !fs.existsSync(m.paths.codexForwarderFile));
       hangUp(hub.child);
       assert.equal(await hub.ended, 0, hub.output());
+    }, posix);
+  });
+
+  test("Cursor's hooks: set up next to those of others, its report reaches the hub, removed again without a trace", async () => {
+    await machine(async (m) => {
+      const file = path.join(m.paths.cursorHome, 'hooks.json');
+      const own = { version: 1, hooks: { stop: [{ command: 'say done' }] } };
+      fs.mkdirSync(m.paths.cursorHome, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(own));
+      const hub = await m.serve();
+      const installed = await m.run('cursor', 'install', '--yes');
+      assert.equal(installed.status, 0, installed.output);
+      assert.match(installed.output, /It decides nothing\.[\s\S]*Backup: [\s\S]*Restart Cursor/);
+      const secret = secretOf(m);
+      assert.ok(!installed.output.includes(secret) && !installed.output.includes(hookToken(secret)), 'no token on the screen');
+      assert.ok(!fs.readFileSync(file, 'utf8').includes(hookToken(secret)), 'nor in the hooks');
+      assert.deepEqual(json(file).hooks.stop[0], own.hooks.stop[0], 'their own hook stays');
+      const commands = stellwerkCursorCommands(json(file)).map((h) => h.command);
+      assert.deepEqual([commands.length, new Set(commands).size], [4, 1]);
+      const node = nodeOfCommand(commands[0]!, m.paths.cursorForwarderFile);
+      assert.ok(path.isAbsolute(node ?? ''), `node with its full path: ${commands[0]}`);
+
+      // As Cursor runs it: the event on stdin, and nothing comes back.
+      const event = { hook_event_name: 'beforeSubmitPrompt', session_id: 'cursor-1', workspace_roots: ['/projects/shop'], prompt: 'go' };
+      const ran = spawnSync(node!, [...m.system, m.paths.cursorForwarderFile], { env: { ...m.env, GROK_SESSION_ID: '' }, input: JSON.stringify(event), encoding: 'utf8' });
+      assert.deepEqual([ran.status, ran.stdout, ran.stderr], [0, '', '']);
+
+      assert.match((await m.run('status')).output, /ok {2}Cursor: 4 hooks run .*hook\.mjs/);
+      assert.match((await m.run('cursor', 'install', '--yes')).output, /^Nothing to change\.\n$/);
+      fs.writeFileSync(m.paths.cursorForwarderFile, '// of another version');
+      const other = await m.run('status');
+      assert.match(other.output, /!! {2}Cursor: .*hook\.mjs is not the forwarder of \d+\.\d+\.\d+\. Run stellwerk cursor install\n/);
+      assert.match((await m.run('cursor', 'install', '--yes')).output, /is replaced by the one of Stellwerk/);
+
+      hangUp(hub.child);
+      assert.equal(await hub.ended, 0, hub.output());
+      assert.match(fs.readFileSync(m.paths.sessionsFile, 'utf8'), /"id":"cursor-1","provider":"cursor","cwd":"\/projects\/shop"/);
+      assert.equal((await m.run('cursor', 'uninstall', '--yes')).status, 0);
+      assert.deepEqual(json(file), own);
+      assert.ok(!fs.existsSync(path.dirname(m.paths.cursorForwarderFile)));
+      assert.match((await m.run('cursor', 'uninstall', '--yes')).output, /^Nothing to change\.\n$/);
+    }, posix);
+  });
+
+  test("Cursor's hooks in a form Stellwerk does not know stay as they are", async () => {
+    await machine(async (m) => {
+      const file = path.join(m.paths.cursorHome, 'hooks.json');
+      fs.mkdirSync(m.paths.cursorHome, { recursive: true });
+      for (const text of ['{"version": 2, "hooks": {}}', '{"hooks": [', '[]']) {
+        fs.writeFileSync(file, text);
+        const outcome = await m.run('cursor', 'install', '--yes');
+        assert.equal(outcome.status, 1, outcome.output);
+        assert.match(outcome.output, /Cursor's hooks could not be read \(.*hooks\.json\): /);
+        assert.equal(fs.readFileSync(file, 'utf8'), text);
+        assert.ok(!fs.existsSync(m.paths.cursorForwarderFile), 'and no forwarder is left behind');
+      }
+      assert.match((await m.run('status')).output, /!! {2}Cursor: Cursor's hooks could not be read/);
     }, posix);
   });
 

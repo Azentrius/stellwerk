@@ -15,8 +15,8 @@ export type SessionStatus = 'permission' | 'waiting' | 'working' | 'done' | 'unk
  */
 export type WaitingFor = 'question' | 'plan' | 'input' | 'permission' | 'blocked';
 
-/** Whose agent a session is: Claude Code (the Claude app or CLI) or Codex (the Codex app). */
-export type Provider = 'claude' | 'codex';
+/** Whose agent a session is: Claude Code (the Claude app or CLI), Codex (the Codex app) or Cursor, of which only the status is known. */
+export type Provider = 'claude' | 'codex' | 'cursor';
 
 /**
  * How a session handles permissions: the agent's own mode, or 'auto_review' when Codex' reviewer decides

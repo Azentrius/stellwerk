@@ -18,6 +18,7 @@ import { describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { DISPLAY_TASK, HUB_TASK, displayTask, taskXml, type Screen } from '../src/setup/autostart.ts';
 import { withStellwerkCodexHooks } from '../src/setup/codex-settings.ts';
+import { withStellwerkCursorHooks } from '../src/setup/cursor-settings.ts';
 import { zip } from '../tools/package.ts';
 import type { Call, FakeWindows, TaskFault } from './support/fake-windows.ts';
 
@@ -76,6 +77,12 @@ interface Before {
   releases?: string[];
   /** The folder that stands for %LOCALAPPDATA% (default "local"). */
   localAppData?: string;
+  /** Cursor's hooks.json, as text or made for the place of Stellwerk's forwarder. */
+  cursorHooks?: string | ((forwarder: string) => unknown);
+  /** Whether Stellwerk's forwarder for Cursor is there. */
+  cursorForwarder?: boolean;
+  /** The release is from before 0.22.0: it has no forwarder for Cursor. */
+  beforeCursor?: boolean;
 }
 
 /** Runs `stellwerk update <release> --yes …` against the made-up Windows. */
@@ -104,6 +111,7 @@ async function update(windows: Pick<FakeWindows, 'screens' | 'faults' | 'hub' | 
       [
         { name: `stellwerk-${VERSION}/package.json`, data: Buffer.from(`{"name":"stellwerk","version":"${VERSION}"}`) },
         { name: `stellwerk-${VERSION}/dist/cli.js`, data: Buffer.from('// a made-up release') },
+        ...(windows.beforeCursor ? [] : [{ name: `stellwerk-${VERSION}/dist/cursor/hook.js`, data: Buffer.from('// its forwarder for Cursor') }]),
       ],
       315532800,
     );
@@ -135,6 +143,16 @@ async function update(windows: Pick<FakeWindows, 'screens' | 'faults' | 'hub' | 
       const hooks = windows.codexHooks;
       const text = typeof hooks === 'function' ? hooks(forwarder) : typeof hooks === 'string' ? hooks : JSON.stringify(hooks);
       fs.writeFileSync(path.join(codexHome, 'hooks.json'), text);
+    }
+    const cursorForwarder = path.join(local, 'stellwerk', 'cursor', 'hook.mjs');
+    const cursorHooks = path.join(dir, 'home', '.cursor', 'hooks.json');
+    if (windows.cursorHooks !== undefined) {
+      fs.mkdirSync(path.dirname(cursorHooks), { recursive: true });
+      fs.writeFileSync(cursorHooks, typeof windows.cursorHooks === 'string' ? windows.cursorHooks : JSON.stringify(windows.cursorHooks(cursorForwarder)));
+    }
+    if (windows.cursorForwarder) {
+      fs.mkdirSync(path.dirname(cursorForwarder), { recursive: true });
+      fs.writeFileSync(cursorForwarder, '// the one of the version before');
     }
     const result = await run(process.execPath, ['--import', FAKE, CLI, 'update', path.join(downloads, name), '--yes', ...extra], {
       ...process.env,
@@ -183,7 +201,9 @@ function setUpOn(outcome: Outcome, number: number, moved = false): void {
   assert.ok(outcome.unpacked, 'the release was unpacked');
   assert.deepEqual(outcome.setup, ['autostart', 'install', '--yes', '--screen', String(number)]);
   const started = outcome.calls.filter((c) => c.via === 'spawnSync');
-  assert.ok(started.length === 2 || (started.length === 3 && started[2]!.args.includes('codex')), 'npm ci, the new setup and maybe Codex, nothing else');
+  const forwarders = started.slice(2).map((c) => c.args.slice(1).join(' '));
+  const known = ['cursor install --yes', 'codex install --yes'];
+  assert.deepEqual(forwarders, known.filter((step) => forwarders.includes(step)), "npm ci, the new setup and maybe Cursor's and Codex' forwarders, nothing else");
   assert.deepEqual(started[0]!.args.slice(1), ['ci', '--omit=dev']);
   const ended = outcome.calls.findIndex((c) => hubTask(c, '/End'));
   const run = outcome.calls.findIndex((c) => hubTask(c, '/Run'));
@@ -445,6 +465,30 @@ describe('stellwerk update', { concurrency: true }, () => {
     assert.ok(!outcome.calls.some((c) => hubTask(c, '/End')), 'the hub was left as it was');
     assert.deepEqual(outcome.releases, [OLD, 'stellwerk-9.9.9']);
     assert.match(outcome.codexHooks ?? '', new RegExp(OLD));
+  });
+
+  // ---------- Cursor's forwarder ----------
+
+  test("Cursor's forwarder is renewed where it is in use, before the hub starts again", async () => {
+    const cursorHooks = (forwarder: string) => withStellwerkCursorHooks({}, forwarder);
+    const outcome = await update({ screens: [MAIN, SIDE, DESK], cursorHooks, cursorForwarder: true });
+    setUpOn(outcome, 3);
+    assert.match(outcome.output, /the forwarder of Cursor's hooks is replaced by its own/);
+    const renewed = outcome.calls.findIndex((c) => c.via === 'spawnSync' && c.args.slice(-3).join(' ') === 'cursor install --yes');
+    assert.ok(renewed >= 0 && renewed < outcome.calls.findIndex((c) => hubTask(c, '/End')), 'in this order');
+    const back = await update({ screens: [MAIN, SIDE, DESK], cursorHooks, cursorForwarder: true, beforeCursor: true });
+    setUpOn(back, 3);
+    assert.ok(!back.calls.some((c) => c.args.includes('cursor')), 'a release that does not know Cursor is not asked');
+  });
+
+  test("Cursor's hooks that cannot be read stop the update only where Stellwerk is in them", async () => {
+    const used = await update({ screens: [MAIN, SIDE, DESK], cursorHooks: '{"hooks": {', cursorForwarder: true });
+    stoppedBefore(used, /Cursor's hooks could not be read \(.*hooks\.json\): [\s\S]*Nothing was changed\. Repair or remove that file/);
+    for (const cursorHooks of ['{"hooks": {', () => ({ version: 1, hooks: { stop: [{ command: 'notify-me.exe' }] } })]) {
+      const outcome = await update({ screens: [MAIN, SIDE, DESK], cursorHooks });
+      setUpOn(outcome, 3);
+      assert.ok(!outcome.calls.some((c) => c.args.includes('cursor')));
+    }
   });
 
   // ---------- Codex' hooks that cannot be read ----------

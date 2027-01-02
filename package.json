@@ -1,7 +1,7 @@
 {
   "name": "stellwerk",
-  "version": "0.21.0",
-  "description": "A signal box for your AI agents: a local desk display for Claude Code and Codex sessions and their permission requests.",
+  "version": "0.22.0",
+  "description": "A signal box for your AI agents: a local desk display for Claude Code and Codex sessions and their permission requests, and for what Cursor is doing.",
   "keywords": [
     "ai-agents",
     "claude-code",
@@ -9,7 +9,8 @@
     "desk-display",
     "permissions",
     "windows",
-    "codex"
+    "codex",
+    "cursor"
   ],
   "homepage": "https://azentrius.com/stellwerk/",
   "bugs": {

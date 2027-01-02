@@ -17,6 +17,8 @@ export const HOOK_PATH = '/hooks/claude-code';
 export const QUESTION_HOOK_PATH = `${HOOK_PATH}/question`;
 /** Codex' hooks are commands; their forwarder (codex/hook.ts) posts their events here. */
 export const CODEX_HOOK_PATH = '/hooks/codex';
+/** Cursor's hooks are commands too; their forwarder (cursor/hook.ts) reports here when a turn begins and ends. */
+export const CURSOR_HOOK_PATH = '/hooks/cursor';
 /**
  * Timeout of Codex' PermissionRequest hook, in seconds. The Codex app shows its own approval card only
  * after the hook, so the hold time is kept short (`codexHoldSeconds`) and at least 10 s below this.
@@ -68,14 +70,18 @@ export interface Paths {
    * its command changes, and until then does not run it.
    */
   codexForwarderFile: string;
+  /** Cursor's folder with its hooks.json. Nothing else in it is read. */
+  cursorHome: string;
+  /** The forwarder Cursor's hooks run, in the same place in every version. */
+  cursorForwarderFile: string;
 }
 
 /**
  * The folder for the configuration and the one for everything the hub writes, where each system keeps them:
  * Windows: %APPDATA%\stellwerk and %LOCALAPPDATA%\stellwerk; macOS: ~/Library/Application Support/stellwerk
  * for both; Linux: $XDG_CONFIG_HOME/stellwerk and $XDG_STATE_HOME/stellwerk, by default under ~/.config and
- * ~/.local/state. The system decides, not which variables happen to be set. The forwarder of Codex runs alone
- * and repeats this (codex/hook.ts; test/codex.test.ts compares them).
+ * ~/.local/state. The system decides, not which variables happen to be set. The forwarders of Codex and
+ * Cursor run alone and repeat this (codex/hook.ts, cursor/hook.ts; their tests compare them).
  */
 export function stellwerkFolders(env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform): { config: string; data: string } {
   if (platform === 'win32') {
@@ -118,6 +124,8 @@ export function defaultPaths(env: NodeJS.ProcessEnv = process.env, home = os.hom
     codexHome: env.CODEX_HOME || path.join(home, '.codex'),
     // .mjs: an ES module whatever a package.json in a folder above says.
     codexForwarderFile: path.join(dataDir, 'codex', 'hook.mjs'),
+    cursorHome: path.join(home, '.cursor'),
+    cursorForwarderFile: path.join(dataDir, 'cursor', 'hook.mjs'),
   };
 }
 

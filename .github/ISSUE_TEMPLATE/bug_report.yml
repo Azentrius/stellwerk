@@ -45,6 +45,7 @@ body:
         - Claude Code in a terminal
         - Codex app
         - Codex' command line
+        - Cursor
         - None (setup, display, pull requests, hardware, Uptime Kuma)
     validations:
       required: true

@@ -31,12 +31,13 @@ import type {
   RejectionReason,
   StateMessage,
 } from '../shared/protocol.js';
-import { CODEX_HOOK_PATH, HOOK_PATH, HOST, QUESTION_HOOK_PATH } from '../config.ts';
+import { CODEX_HOOK_PATH, CURSOR_HOOK_PATH, HOOK_PATH, HOST, QUESTION_HOOK_PATH } from '../config.ts';
 import { AuditLog } from './audit.ts';
 import { ANSWERED_IN_APP, Board, projectName, showsNotification, type Permission } from './board.ts';
 import { parseCodexInput } from './codex-input.ts';
 import { CodexProjects } from './codex-projects.ts';
 import { ContextReader } from './context.ts';
+import { parseCursorInput } from './cursor-input.ts';
 import { Decisions, decisionWhat } from './decisions.ts';
 import { CalendarWatcher, type CalendarSource } from './calendar.ts';
 import { GitHubWatcher, newerRelease } from './github.ts';
@@ -82,14 +83,17 @@ export const REJECTION_HINT_MS = 60 * 60_000;
 const REJECTION_REASONS = {
   'no token': 'token',
   'no token (codex)': 'token',
+  'no token (cursor)': 'token',
   'wrong token': 'token',
   'wrong token (codex)': 'token',
+  'wrong token (cursor)': 'token',
   'content type': 'hook-data',
   'hook method': 'hook-data',
   'too large': 'hook-data',
   json: 'hook-data',
   'hook input': 'hook-data',
   'codex input': 'hook-data',
+  'cursor input': 'hook-data',
   'foreign host': 'foreign',
   'foreign origin': 'foreign',
   'request target': 'foreign',
@@ -100,6 +104,30 @@ const REJECTION_REASONS = {
 } as const satisfies Record<string, RejectionReason>;
 
 type RejectionKey = keyof typeof REJECTION_REASONS;
+
+/** Where each agent's hooks arrive. */
+const HOOK_PROVIDERS: ReadonlyMap<string, Provider> = new Map([
+  [HOOK_PATH, 'claude'],
+  [QUESTION_HOOK_PATH, 'claude'],
+  [CODEX_HOOK_PATH, 'codex'],
+  [CURSOR_HOOK_PATH, 'cursor'],
+]);
+
+/** What a hook request without a good token is called in the log, and what to do about it. */
+const TOKEN_TROUBLE = {
+  claude: {
+    none: { key: 'no token', message: 'hook request without a token (401). Run "stellwerk hooks install", which writes it into the hooks.' },
+    wrong: { key: 'wrong token', message: 'hook request with a wrong token (401). If the token file was renewed, run "stellwerk hooks install" again.' },
+  },
+  codex: {
+    none: { key: 'no token (codex)', message: 'Codex hook request without a token (401). Is the token file there? Run "stellwerk serve" once.' },
+    wrong: { key: 'wrong token (codex)', message: 'Codex hook request with a wrong token (401). The forwarder reads the token file; restart the hub.' },
+  },
+  cursor: {
+    none: { key: 'no token (cursor)', message: 'Cursor hook request without a token (401). Is the token file there? Run "stellwerk serve" once.' },
+    wrong: { key: 'wrong token (cursor)', message: 'Cursor hook request with a wrong token (401). The forwarder reads the token file; restart the hub.' },
+  },
+} as const satisfies Record<Provider, Record<'none' | 'wrong', { key: RejectionKey; message: string }>>;
 
 export interface HubOptions {
   /** 0 picks a free port (tests). */
@@ -400,12 +428,13 @@ export async function startHub(options: HubOptions): Promise<Hub> {
       reject('request target', 'request with an unreadable target (400)');
       return send(res, 400);
     }
-    if (pathname === HOOK_PATH || pathname === CODEX_HOOK_PATH || pathname === QUESTION_HOOK_PATH) {
+    const provider = HOOK_PROVIDERS.get(pathname);
+    if (provider) {
       if (req.method !== 'POST') {
         reject('hook method', `${quote(req.method)} request to the hook endpoint (405)`);
         return send(res, 405);
       }
-      return onHook(req, res, pathname === CODEX_HOOK_PATH ? 'codex' : 'claude', pathname === QUESTION_HOOK_PATH);
+      return onHook(req, res, provider, pathname === QUESTION_HOOK_PATH);
     }
     if (pathname === DISPLAY_LOGIN_PATH) return onLogin(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405);
@@ -446,21 +475,11 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     const authorization = req.headers.authorization ?? '';
     // Hooks from before 0.17.0 take the token from STELLWERK_TOKEN; unset it arrives as "Bearer " and nothing more.
     if (authorization.replace(/^Bearer\b/i, '').trim() === '') {
-      reject(
-        provider === 'codex' ? 'no token (codex)' : 'no token',
-        provider === 'codex'
-          ? 'Codex hook request without a token (401). Is the token file there? Run "stellwerk serve" once.'
-          : 'hook request without a token (401). Run "stellwerk hooks install", which writes it into the hooks.',
-      );
+      reject(TOKEN_TROUBLE[provider].none.key, TOKEN_TROUBLE[provider].none.message);
       return send(res, 401);
     }
     if (!authorized(authorization)) {
-      reject(
-        provider === 'codex' ? 'wrong token (codex)' : 'wrong token',
-        provider === 'codex'
-          ? 'Codex hook request with a wrong token (401). The forwarder reads the token file; restart the hub.'
-          : 'hook request with a wrong token (401). If the token file was renewed, run "stellwerk hooks install" again.',
-      );
+      reject(TOKEN_TROUBLE[provider].wrong.key, TOKEN_TROUBLE[provider].wrong.message);
       return send(res, 401);
     }
     // application/json makes a browser ask first (CORS preflight), which the hub never answers: no web page
@@ -482,6 +501,7 @@ export async function startHub(options: HubOptions): Promise<Hub> {
       return send(res, 400);
     }
     if (options.rawLogFile) appendRawLog(options.rawLogFile, body);
+    if (provider === 'cursor') return onCursor(body, res);
     let event: HookEvent;
     if (provider === 'codex') {
       const parsed = parseCodexInput(body);
@@ -533,6 +553,22 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     noteApp();
     scheduleBroadcast();
     if (options.simulateHang) return; // Claude Code gives up after the hook's timeout
+    send(res, 200);
+  }
+
+  /**
+   * What Cursor's forwarder reports: when a turn began and how it ended. On a way of its own, which knows neither
+   * requests nor an answer to them, and reads no file for it.
+   */
+  function onCursor(body: unknown, res: http.ServerResponse): void {
+    const parsed = parseCursorInput(body);
+    if (!parsed.ok) {
+      reject('cursor input', `Cursor hook data without the expected fields (400): ${parsed.error.replace(/\s*\n\s*/g, '; ')}`);
+      return send(res, 400);
+    }
+    for (const { permission, outcome } of board.apply(parsed.event, now(), 'cursor')) closeOut(permission, outcome);
+    if (parsed.answer !== null) board.setAnswer(parsed.event.session_id, parsed.answer);
+    scheduleBroadcast();
     send(res, 200);
   }
 
@@ -774,7 +810,8 @@ export async function startHub(options: HubOptions): Promise<Hub> {
     if ('session' in target) {
       const session = board.session(target.session);
       link = session ? sessionLink(session, options.t3Code ?? null) : null;
-      if (session) opened = session.inT3 ? 't3' : session.provider;
+      // One of Cursor has no link, so it opens nowhere.
+      if (session && session.provider !== 'cursor') opened = session.inT3 ? 't3' : session.provider;
     } else if ('issue' in target && options.github && github?.issues?.some((i) => i.repo === target.repo && i.number === target.issue)) {
       link = issueLink(options.github.owner, target.repo, target.issue);
     } else if ('number' in target && options.github && github?.pullRequests.some((pr) => pr.repo === target.repo && pr.number === target.number)) {

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.22.0 – 2027-01-02
+
+The display shows Cursor's sessions too: whether they work or are done.
+
+- **Cursor among the others.** After `stellwerk cursor install` a session of Cursor shows when it works, when it is done
+  with its last words, and when its turn was stopped or ended at an error. Cursor's desktop app is also called Grok
+  Build.
+- **Status only.** There are no cards for Cursor, and the display cannot tell whether Cursor waits for you: its hooks do
+  not say so. A session's details say that as well. Approvals and questions stay in Cursor.
+- **Unknown after an hour without a word.** Cursor does not report that it was closed, so a session at work that says
+  nothing for an hour is shown as unknown until it does.
+- **Little is passed on.** Cursor hands its hooks the account's e-mail address, prompts, commands and their output.
+  Stellwerk's forwarder leaves all of that out. It reports to an address of its own in the hub that takes only reports,
+  prints nothing and decides nothing.
+- **Cursor waits for its hooks**, about half a second each on the Windows computer we tried. So Stellwerk has hooks only
+  where a turn begins and ends, none at the tools.
+- `stellwerk setup`, `status`, `update` and `teardown` know Cursor where it is used.
+
+Nothing changes for Claude Code and Codex. Without `stellwerk cursor install` nothing is added to Cursor.
+
 ## 0.21.0 – 2027-01-02
 
 Sessions you run in T3 Code say so, and a tap opens them there.

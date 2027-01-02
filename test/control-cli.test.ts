@@ -17,6 +17,7 @@ import { hookToken } from '../src/hub/hub.ts';
 import { HARDWARE_TASK } from '../src/setup/hardware.ts';
 import { stellwerkHooks } from '../src/setup/claude-settings.ts';
 import { stellwerkCodexHooks } from '../src/setup/codex-settings.ts';
+import { withStellwerkCursorHooks } from '../src/setup/cursor-settings.ts';
 import type { Call, FakeWindows } from './support/fake-windows.ts';
 
 const CLI = path.join(import.meta.dirname, '..', 'src', 'cli.ts');
@@ -168,6 +169,9 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
   const built = () => fs.readFileSync(path.join(import.meta.dirname, '..', 'dist', 'codex', 'hook.js'), 'utf8');
   /** The forwarder's place below the test's folder. */
   const FORWARDER = 'local/stellwerk/codex/hook.mjs';
+  /** The same for Cursor's, and its hooks. */
+  const CURSOR_FORWARDER = 'local/stellwerk/cursor/hook.mjs';
+  const CURSOR_HOOKS = 'home/.cursor/hooks.json';
   const inPlace = (dir: string) => path.join(dir, ...FORWARDER.split('/'));
   /** Codex' hooks as this version sets them up, or as a version before 0.13.1 did, in its own folder. */
   const codexHooks = (version: string | null) => (dir: string) =>
@@ -234,6 +238,33 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.match(older.output, /ok {2}Codex: 9 hooks run/);
     const behind = await control('status', { ...back, files: without });
     assert.match(behind.output, /!! {2}Codex: .*hook\.mjs is not the forwarder of \d+\.\d+\.\d+\. Run stellwerk codex install\n/);
+  });
+
+  test("status: Cursor's hooks are said when they are not set up, right, or in need of something", async () => {
+    const setup = everything({ log: '9.9.9', task: '9.9.9', codex: '9.9.9' });
+    const place = (dir: string) => path.join(dir, ...CURSOR_FORWARDER.split('/'));
+    const hooks = (dir: string) => JSON.stringify(withStellwerkCursorHooks({}, place(dir)));
+    const ours = fs.readFileSync(path.join(import.meta.dirname, '..', 'dist', 'cursor', 'hook.js'), 'utf8');
+    const status = async (files: Record<string, string | ((dir: string) => string)>, of = setup) => (await control('status', { ...of, files: { ...of.files, ...files } })).output;
+    const old = everything({ log: '0.21.0', task: '0.21.0', codex: '0.21.0' });
+    const half = (dir: string) => JSON.stringify({ version: 1, hooks: { stop: [{ command: `node ${place(dir)}` }] } });
+    const elsewhere = () => JSON.stringify(withStellwerkCursorHooks({}, 'D:\\moved\\stellwerk\\cursor\\hook.mjs'));
+    const [none, right, other, missing, before, some, moved] = await Promise.all([
+      status({}),
+      status({ [CURSOR_HOOKS]: hooks, [CURSOR_FORWARDER]: ours }),
+      status({ [CURSOR_HOOKS]: hooks, [CURSOR_FORWARDER]: '// another one' }),
+      status({ [CURSOR_HOOKS]: hooks }),
+      status({ [CURSOR_HOOKS]: hooks, [CURSOR_FORWARDER]: ours }, old),
+      status({ [CURSOR_HOOKS]: half, [CURSOR_FORWARDER]: ours }),
+      status({ [CURSOR_HOOKS]: elsewhere, [CURSOR_FORWARDER]: ours }),
+    ]);
+    assert.match(none!, /ok {2}Cursor: no Stellwerk hooks \(stellwerk cursor install, if you use Cursor\)[\s\S]*All is well\./);
+    assert.match(right!, /ok {2}Cursor: 4 hooks run .*[\\/]stellwerk[\\/]cursor[\\/]hook\.mjs[\s\S]*All is well\./);
+    assert.match(other!, /!! {2}Cursor: .*hook\.mjs is not the forwarder of \d+\.\d+\.\d+\. Run stellwerk cursor install/);
+    assert.match(missing!, /!! {2}Cursor: the hooks run .*hook\.mjs, which is not there\. Run stellwerk cursor install/);
+    assert.match(before!, /!! {2}Cursor: the hub is 0\.21\.0, which does not know Cursor yet\. Run stellwerk update first/);
+    assert.match(some!, /!! {2}Cursor: no hook for beforeSubmitPrompt, afterAgentResponse, sessionEnd\. Run stellwerk cursor install/);
+    assert.match(moved!, /!! {2}Cursor: the hooks run another forwarder, not .*hook\.mjs\. Run stellwerk cursor install/);
   });
 
   test("status: a hub from before 0.17.0 does not know the hooks' own token, so the hub comes first", async () => {
@@ -405,14 +436,16 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
   test('setup sets up the hooks and the logon tasks, names what needs an administrator, starts Stellwerk and says how it stands', async () => {
     const screen = { name: '\\\\.\\DISPLAY2', primary: false, x: 0, y: 1440, width: 1920, height: 720 };
     const main = { name: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 3440, height: 1440 };
-    const outcome = await control('setup', { tasks: {}, screens: [main, screen], files: { 'codex/.keep': '' } }, '--yes');
+    const outcome = await control('setup', { tasks: {}, screens: [main, screen], files: { 'codex/.keep': '', 'home/.cursor/.keep': '' } }, '--yes');
     assert.match(outcome.output, /== 1\. Claude Code's hooks/);
     assert.match(outcome.output, /== 3\. Codex' hooks/);
+    assert.match(outcome.output, /== 4\. Cursor's hooks/);
     assert.match(outcome.output, /no administrator rights\. In one that has, run:\n {2}stellwerk install[\s\S]*stellwerk hardware install/);
     assert.deepEqual(outcome.tasks.sort(), [DISPLAY_TASK, HUB_TASK], 'the two logon tasks, nothing as administrator');
     assert.ok(outcome.actions.includes(`/Run ${DISPLAY_TASK}`), 'started');
-    assert.match(outcome.output, /== 6\. How it stands[\s\S]*ok {2}Claude Code: \d+ hooks, with the app's session id[\s\S]*ok {2}Claude Code: the hooks carry their own token/);
+    assert.match(outcome.output, /== 7\. How it stands[\s\S]*ok {2}Claude Code: \d+ hooks, with the app's session id[\s\S]*ok {2}Claude Code: the hooks carry their own token/);
     assert.match(outcome.output, /ok {2}Codex: 9 hooks run .*hook\.mjs/);
+    assert.match(outcome.output, /ok {2}Cursor: 4 hooks run .*hook\.mjs/);
   });
 
   // ---------- stellwerk teardown ----------
@@ -426,8 +459,13 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
         userEnv: { STELLWERK_TOKEN: SECRET },
         tasks: { ...set.tasks, [HARDWARE_TASK]: '<Task/>' },
         hardwareMonitor: true,
-        files: { ...set.files, 'local/stellwerk/github-token': 'github_pat_made_up' },
-        read: ['home/.claude/settings.json', 'codex/hooks.json', FORWARDER, 'local/stellwerk/github-token'],
+        files: {
+          ...set.files,
+          'local/stellwerk/github-token': 'github_pat_made_up',
+          [CURSOR_FORWARDER]: '// the one in use',
+          [CURSOR_HOOKS]: (dir) => JSON.stringify(withStellwerkCursorHooks({}, path.join(dir, ...CURSOR_FORWARDER.split('/')))),
+        },
+        read: ['home/.claude/settings.json', 'codex/hooks.json', FORWARDER, CURSOR_HOOKS, CURSOR_FORWARDER, 'local/stellwerk/github-token'],
       },
       '--yes',
     );
@@ -438,6 +476,7 @@ describe('stellwerk start | stop | restart | status', { concurrency: true }, () 
     assert.doesNotMatch(outcome.files['home/.claude/settings.json'] ?? '', /hooks\/claude-code/, "Claude Code's hooks gone");
     assert.equal(outcome.files['codex/hooks.json'], null, "Codex' hooks.json held only Stellwerk's hooks");
     assert.equal(outcome.files[FORWARDER], null, 'the forwarder they ran is gone too');
+    assert.deepEqual([outcome.files[CURSOR_HOOKS], outcome.files[CURSOR_FORWARDER]], [null, null], "Cursor's as well");
     assert.ok(outcome.calls.some((c) => c.args.includes('unset STELLWERK_TOKEN')), 'the token variable removed');
     assert.equal(outcome.files['local/stellwerk/github-token'], 'github_pat_made_up', 'the GitHub token stays with --yes');
     assert.match(outcome.output, /Kept the GitHub token \(--yes keeps tokens and keys\)\. Remove with:\n {2}stellwerk github remove/);

@@ -142,6 +142,9 @@ export interface Texts {
     session: string;
     unknown: string;
     none: string;
+    note: string;
+    /** In place of the context and the last tool, which Cursor does not tell either. */
+    cursorSilent: string;
     mode: string;
     background: string;
     stillRunning: (n: number) => string;
@@ -414,6 +417,8 @@ const en: Texts = {
     session: 'Session',
     unknown: 'not known',
     none: 'none yet',
+    note: 'Note',
+    cursorSilent: 'Cursor does not say when it waits for you. Stellwerk only sees when it starts and when it is done.',
     mode: 'Permissions',
     background: 'Background',
     stillRunning: (n) => `${n} still running when the turn ended`,
@@ -458,7 +463,7 @@ const en: Texts = {
     'answer-unconfirmed': 'Not confirmed',
   },
   restingHide: 'Hide those ended or at rest',
-  providers: { claude: 'Claude', codex: 'Codex' },
+  providers: { claude: 'Claude', codex: 'Codex', cursor: 'Cursor' },
   codexCli: 'Codex CLI',
   t3Code: 'T3 Code',
   now: 'now',
@@ -702,6 +707,8 @@ const de: Texts = {
     session: 'Sitzung',
     unknown: 'unbekannt',
     none: 'noch keins',
+    note: 'Hinweis',
+    cursorSilent: 'Ob Cursor auf dich wartet, sieht Stellwerk nicht. Es erfährt nur, wann Cursor anfängt und wann es fertig ist.',
     mode: 'Freigaben',
     background: 'Hintergrund',
     stillRunning: (n) => (n === 1 ? '1 Aufgabe lief am Ende des Zugs noch' : `${n} Aufgaben liefen am Ende des Zugs noch`),
@@ -746,7 +753,7 @@ const de: Texts = {
     'answer-unconfirmed': 'Nicht bestätigt',
   },
   restingHide: 'Beendete und ruhende ausblenden',
-  providers: { claude: 'Claude', codex: 'Codex' },
+  providers: { claude: 'Claude', codex: 'Codex', cursor: 'Cursor' },
   codexCli: 'Codex CLI',
   t3Code: 'T3 Code',
   now: 'jetzt',

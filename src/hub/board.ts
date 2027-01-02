@@ -30,6 +30,11 @@ export const SETTLED_VISIBLE_MS = 6_000;
 export const IDLE_FORGET_MS = 12 * 60 * 60_000;
 /** A compaction takes a minute or two; after this one whose end nobody reported is taken to be over. */
 export const COMPACTING_MAX_MS = 5 * 60_000;
+/**
+ * Cursor reports the beginning and the end of a turn and nothing between, and not that it was closed: at work for
+ * this long without a word, what such a session does is not known any more.
+ */
+export const SILENT_MAX_MS = 60 * 60_000;
 export const MAX_SESSIONS = 100;
 /** Per session, so many requests allowed on the display are remembered until their tool reports. */
 const MAX_ALLOWED_KEPT = 50;
@@ -156,6 +161,8 @@ interface Session {
   finishedAt: number | null;
   /** The last words of its last turn, or of its error (last-words.ts), until the next one. In memory only: never in snapshot(). */
   lastWords: string | null;
+  /** What the agent said in an event of its own, until its turn ends (Cursor). In memory only. */
+  answer: string | null;
   /** While base is 'waiting': what for, and since when. */
   waitingFor: WaitingFor | null;
   waitingSince: number | null;
@@ -406,6 +413,7 @@ export class Board {
         session.wrapUp = null;
         session.blocked = null;
         session.openQuestion = null;
+        session.answer = null;
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
 
       case 'Stop': {
@@ -424,7 +432,8 @@ export class Board {
           session.since = now;
           session.finishedAt = now;
         }
-        session.lastWords = lastWords(event.last_assistant_message);
+        session.lastWords = lastWords(event.last_assistant_message ?? session.answer ?? undefined);
+        session.answer = null;
         session.background = runs;
         return this.settleWhere((p) => p.sessionId === session.id && p.agentId === null, 'decided-in-app', now);
       }
@@ -739,6 +748,12 @@ export class Board {
     return true;
   }
 
+  /** What the agent said last, for the end of its turn: of Cursor's answers only the last one before it counts. */
+  setAnswer(sessionId: string, text: string): void {
+    const session = this.sessions.get(sessionId);
+    if (session) session.answer = text;
+  }
+
   /** The session runs in Codex' command line; true when that is new. */
   setTerminal(sessionId: string): boolean {
     const session = this.sessions.get(sessionId);
@@ -918,6 +933,10 @@ export class Board {
     for (const [id, s] of this.sessions) {
       if (s.compacting !== null && now - s.compacting >= COMPACTING_MAX_MS) {
         s.compacting = null;
+        changed = true;
+      }
+      if (s.provider === 'cursor' && s.base === 'working' && now - s.lastActivity >= SILENT_MAX_MS) {
+        setStatus(s, 'unknown', now);
         changed = true;
       }
       const ended = s.endedAt !== null && now - s.endedAt >= ENDED_VISIBLE_MS;
@@ -1132,6 +1151,7 @@ function newSession(id: string, provider: Provider, cwd: string, now: number): S
     since: now,
     finishedAt: null,
     lastWords: null,
+    answer: null,
     waitingFor: null,
     waitingSince: null,
     question: null,

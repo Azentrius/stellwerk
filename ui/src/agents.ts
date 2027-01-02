@@ -157,8 +157,10 @@ function agentDetails(session: SessionView, newlyDone: boolean, now: number, tex
     const mode = modeState(session.mode, texts);
     if (mode) node.prepend(stateIcon(mode));
   }
+  // Cursor tells neither its context nor its tools, and not when it waits: said once, in place of two empty rows.
+  const silent = session.provider === 'cursor';
   const usage = session.context;
-  row(
+  if (!silent) row(
     texts.details.context,
     usage ? texts.details.contextOf(texts.number(usage.used / 1000, 0), texts.number(usage.size / 1000, 0), texts.number(contextPercent(usage) ?? 0, 0)) : texts.details.unknown,
   );
@@ -169,9 +171,10 @@ function agentDetails(session: SessionView, newlyDone: boolean, now: number, tex
   if (session.denied) row(texts.details.denied, `${session.denied.name} · ${ago(now - session.denied.at, texts)}`);
   // Where the agent keeps a list, its step says more than the last tool.
   if (session.step) row(texts.details.step, session.step.of > 1 ? texts.details.stepOf(session.step.number, session.step.of, session.step.text) : session.step.text);
-  else row(texts.details.lastTool, session.lastTool ? `${session.lastTool.name} · ${ago(now - session.lastTool.at, texts)}` : texts.details.none);
+  else if (!silent) row(texts.details.lastTool, session.lastTool ? `${session.lastTool.name} · ${ago(now - session.lastTool.at, texts)}` : texts.details.none);
   row(texts.details.folder, session.cwd, true);
   row(texts.details.session, session.id.slice(0, 8), true);
+  if (silent) row(texts.details.note, texts.details.cursorSilent);
   return list;
 }
 

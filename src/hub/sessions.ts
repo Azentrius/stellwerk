@@ -17,7 +17,7 @@ export const SAVE_EVERY_MS = 5_000;
 // checked on its own: one that does not fit is left out, the others are taken.
 const savedSession = z.object({
   id: z.string().min(1).max(200),
-  provider: z.enum(['claude', 'codex']),
+  provider: z.enum(['claude', 'codex', 'cursor']),
   cwd: z.string().max(4096),
   title: z.string().max(1000).nullable(),
   project: z.string().max(1000).nullable(),

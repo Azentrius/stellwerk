@@ -38,6 +38,7 @@ import {
   withoutStellwerkCodexHooks,
   writeForwarder,
 } from './setup/codex-settings.ts';
+import { CURSOR_EVENTS, cursorHooksFile, holdsNothing, stellwerkCursorCommands, withStellwerkCursorHooks, withoutStellwerkCursorHooks } from './setup/cursor-settings.ts';
 import { checkRelease, isInside, npmOf, previousReleases, releaseDir, releaseFiles, releaseVersion } from './setup/update.ts';
 import { displayKey, displayStartPage, hookToken, startHub } from './hub/hub.ts';
 import { protectFiles } from './private-files.ts';
@@ -176,6 +177,7 @@ async function main(): Promise<void> {
   if (command === 'calendar' && (action === 'add' || action === 'remove' || action === 'list')) return calendar(action, positionals[2], values.user);
   if (command === 'hardware' && (action === 'install' || action === 'uninstall')) return hardware(action, values.yes);
   if (command === 'codex' && (action === 'install' || action === 'uninstall')) return codex(action, values.yes);
+  if (command === 'cursor' && (action === 'install' || action === 'uninstall')) return cursor(action, values.yes);
   if (command === 't3code' && (action === 'install' || action === 'uninstall')) return t3code(action, values.open, values.port);
   if (command === 'raw-log' && action === 'delete') return rawLogDelete();
   if (command === 'update') return update(action, values.yes, values.screen, values['keep-previous']);
@@ -595,7 +597,7 @@ async function codex(action: 'install' | 'uninstall', yes: boolean): Promise<voi
     writeForwarder(script, source);
     console.log(`Written: ${script}`);
   }
-  if (hooksChange) writeCodexHooks(file, exists, after);
+  if (hooksChange) writeHooksFile(file, exists, after);
   if (action === 'uninstall' && removeForwarder(script)) console.log(`Removed: ${script}`);
   if (!hooksChange) return void (action === 'install' && console.log("Codex' hooks stay as they are, so there is nothing to allow again."));
   console.log(
@@ -607,8 +609,66 @@ async function codex(action: 'install' | 'uninstall', yes: boolean): Promise<voi
   );
 }
 
+/** Cursor's hooks, as an object in the form Stellwerk knows; {} when the file is not there. Anything else throws. */
+function readCursorHooks(file: string): Record<string, unknown> {
+  try {
+    const settings = readJsonFile(file);
+    if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) throw new Error('it is not a JSON object');
+    stellwerkCursorCommands(settings as Record<string, unknown>);
+    return settings as Record<string, unknown>;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw new Error(`Cursor's hooks could not be read (${file}): ${(err as Error).message}`);
+  }
+}
+
+async function cursor(action: 'install' | 'uninstall', yes: boolean): Promise<void> {
+  const paths = defaultPaths();
+  const file = cursorHooksFile(paths.cursorHome);
+  const source = path.join(ROOT, 'dist', 'cursor', 'hook.js');
+  const script = paths.cursorForwarderFile;
+  const install = action === 'install';
+  if (install && !fs.existsSync(source)) throw new Error('dist/cursor/hook.js is missing. Run "npm run build" first.');
+  const exists = fs.existsSync(file);
+  const before = exists ? fs.readFileSync(file, 'utf8') : '';
+  const hooks = readCursorHooks(file);
+  const commands = stellwerkCursorCommands(hooks).map((h) => h.command);
+  const next = install ? withStellwerkCursorHooks(hooks, script, forwarderNode(commands, script)) : withoutStellwerkCursorHooks(hooks);
+  const after = !install && holdsNothing(next) ? '' : formatSettings(next);
+  const hooksChange = install ? !isDeepStrictEqual(next, hooks) : commands.length > 0;
+  const forwarder = forwarderThere(script, source);
+  const scriptChanges = install ? forwarder !== 'same' : forwarder !== 'missing';
+  if (!hooksChange && !scriptChanges) return void console.log('Nothing to change.');
+
+  if (hooksChange) console.log(`${file}\n\n${colorDiff(lineDiff(before, after))}\n`);
+  if (scriptChanges) {
+    const what = !install ? 'is removed' : forwarder === 'missing' ? `is written, from Stellwerk ${VERSION}` : `is replaced by the one of Stellwerk ${VERSION}`;
+    console.log(`${script}\nThe forwarder Cursor's hooks run ${what}.\n`);
+  }
+  if (install && hooksChange) {
+    console.log('Cursor runs the forwarder when you send a prompt and when a turn ends. It tells the hub on 127.0.0.1 the');
+    console.log('session, its folder, its model and how the turn ended, and of an answer its end. It decides nothing.');
+  }
+  if (!(await confirm(yes))) return void console.log('Nothing changed.');
+
+  if (install) ensureToken(paths.tokenFile);
+  // The forwarder first when installing, last when removing: no hook names one that is not there.
+  if (install && scriptChanges) {
+    writeForwarder(script, source);
+    console.log(`Written: ${script}`);
+  }
+  if (hooksChange) writeHooksFile(file, exists, after);
+  if (!install && removeForwarder(script)) console.log(`Removed: ${script}`);
+  if (hooksChange) console.log('Restart Cursor so that the change applies.');
+}
+
+/** As forwarderState, also when this Stellwerk has none to compare with (removing needs none). */
+function forwarderThere(script: string, source: string): 'same' | 'other' | 'missing' {
+  return fs.existsSync(source) ? forwarderState(script, source) : fs.existsSync(script) ? 'other' : 'missing';
+}
+
 /**
- * The Node.js Codex' hooks name on macOS and Linux; null on Windows, where it comes from the PATH. One that is
+ * The Node.js Codex' (and Cursor's) hooks name on macOS and Linux; null on Windows, where it comes from the PATH. One that is
  * named there already and still runs stays: with another one Codex would ask to allow the hooks again.
  */
 function forwarderNode(commands: string[], script: string): string | null {
@@ -626,8 +686,8 @@ function isProgram(file: string): boolean {
   }
 }
 
-/** Writes Codex' hooks.json, with a backup of the one there; an empty text removes it. */
-function writeCodexHooks(file: string, exists: boolean, after: string): void {
+/** Writes Codex' or Cursor's hooks.json, with a backup of the one there; an empty text removes it. */
+function writeHooksFile(file: string, exists: boolean, after: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (exists) {
     const backup = `${file}.stellwerk-${new Date().toISOString().replace(/[:.]/g, '-')}.bak`;
@@ -849,6 +909,16 @@ async function update(zipFile: string | undefined, yes: boolean, screenOption: s
   } catch (err) {
     throw new Error(`${(err as Error).message}\nNothing was changed. Repair or remove that file, then run the update again.`);
   }
+  // Cursor's too, but only where Stellwerk's forwarder is in place: a broken file of someone who does not show
+  // Cursor here is none of the update's business.
+  let moveCursor = false;
+  if (fs.existsSync(paths.cursorForwarderFile)) {
+    try {
+      moveCursor = stellwerkCursorCommands(readCursorHooks(cursorHooksFile(paths.cursorHome))).length > 0;
+    } catch (err) {
+      throw new Error(`${(err as Error).message}\nNothing was changed. Repair or remove that file, then run the update again.`);
+    }
+  }
   // The new version's own `codex install` renews the forwarder, and changes the hooks only when they need it.
   const moveCodex = commands.length > 0;
   const inPlace = commands.every((command) => command === forwarderCommand(paths.codexForwarderFile));
@@ -870,6 +940,7 @@ async function update(zipFile: string | undefined, yes: boolean, screenOption: s
         : "  - Codex' hooks run its forwarder, from now on in the same place in every version (allow them in Codex once more);",
     );
   }
+  if (moveCursor) console.log("  - the forwarder of Cursor's hooks is replaced by its own;");
   console.log(
     moveDisplay
       ? `  - the hub (task "${HUB_TASK}") is started again from it, and the display (task "${DISPLAY_TASK}") on screen ${screen.number};`
@@ -889,6 +960,8 @@ async function update(zipFile: string | undefined, yes: boolean, screenOption: s
   runStep(process.execPath, [cli, 'autostart', 'install', '--yes', '--screen', String(screen.number)], target);
   const hooksBefore = moveCodex ? fs.readFileSync(codexHooks, 'utf8') : '';
   if (moveCodex) runStep(process.execPath, [cli, 'codex', 'install', '--yes'], target);
+  // A release from before 0.22.0 has none: the forwarder stays, and its reports find nobody.
+  if (moveCursor && fs.existsSync(path.join(target, 'dist', 'cursor', 'hook.js'))) runStep(process.execPath, [cli, 'cursor', 'install', '--yes'], target);
   const hooksChanged = moveCodex && fs.readFileSync(codexHooks, 'utf8') !== hooksBefore;
   await restartHub(config.port, paths.hubLogFile);
   if (moveDisplay) {
@@ -970,6 +1043,9 @@ async function setup(yes: boolean, screenOption: string | undefined): Promise<vo
   step("Codex' hooks");
   if (fs.existsSync(paths.codexHome)) await codex('install', yes);
   else console.log(`Codex is not used here (no ${paths.codexHome}): its hooks are left out.`);
+  step("Cursor's hooks");
+  if (fs.existsSync(paths.cursorHome)) await cursor('install', yes);
+  else console.log(`Cursor is not used here (no ${paths.cursorHome}): its hooks are left out.`);
   step('As administrator: the firewall rule and LibreHardwareMonitor');
   if (isElevated()) {
     firewall('install');
@@ -1001,6 +1077,9 @@ async function teardown(yes: boolean): Promise<void> {
   step("Codex' hooks");
   if (fs.existsSync(paths.codexHome)) await codex('uninstall', yes);
   else console.log(`Codex is not used here (no ${paths.codexHome}).`);
+  step("Cursor's hooks");
+  if (fs.existsSync(paths.cursorHome)) await cursor('uninstall', yes);
+  else console.log(`Cursor is not used here (no ${paths.cursorHome}).`);
 
   // Tokens and keys go only when asked here, never with --yes: making them again takes their sites.
   step('The GitHub token, the API key of Uptime Kuma and the calendars');
@@ -1084,6 +1163,24 @@ async function status(): Promise<void> {
     if (answers && running && target && running !== target) note(false, `The hub runs ${running}, its task starts ${target}: stellwerk restart`);
   });
 
+  /**
+   * What is wrong with the forwarder an agent's hooks run; null when it is the right one. The newer of the hub's
+   * version and this one decides: npm link may still be on the version before. A hub of an older version takes the
+   * newer forwarder's events as well, unless it is from before 0.17.0: it does not know the hooks' own token and
+   * needs the forwarder of its time.
+   */
+  const forwarderTrouble = (agent: 'codex' | 'cursor', script: string): string | null => {
+    const version: string | null = target;
+    const newer = version !== null && !olderThan(version, VERSION);
+    const release = version !== null && (newer || beforeOwnToken(version)) ? path.join(releaseDir(paths.releasesDir, version), 'dist', agent, 'hook.js') : null;
+    const fromRelease = release !== null && fs.existsSync(release);
+    const state = forwarderState(script, fromRelease ? release : path.join(ROOT, 'dist', agent, 'hook.js'));
+    const from = fromRelease && version !== VERSION ? ` from ${version}` : '';
+    if (state === 'missing') return `the hooks run ${script}, which is not there. Run stellwerk ${agent} install${from}`;
+    if (state === 'other') return `${script} is not the forwarder of ${fromRelease ? version : VERSION}. Run stellwerk ${agent} install${from}`;
+    return null;
+  };
+
   await part('Display', () => {
     const file = paths.displayStartFile;
     if (fs.existsSync(file)) note(true, `Display: its start file is ${file}${WINDOWS ? '' : ' (open it in Chrome or Edge)'}`);
@@ -1156,17 +1253,26 @@ async function status(): Promise<void> {
     }
     const gone = WINDOWS ? undefined : commands.map((command) => nodeOfCommand(command, script)).find((node) => node !== null && !isProgram(node));
     if (gone !== undefined) return note(false, `Codex: the hooks run with ${gone}, which is not there any more. Run stellwerk codex install, then allow the hooks in Codex again`);
-    // The newer of the hub's version and this one decides: npm link may still be on the version before. A hub
-    // of an older version takes the newer forwarder's events as well, unless it is from before 0.17.0: it does
-    // not know the hooks' own token and needs the forwarder of its time.
-    const newer = target !== null && target.localeCompare(VERSION, 'en', { numeric: true }) >= 0;
-    const release = newer || beforeOwnToken(target) ? path.join(releaseDir(paths.releasesDir, target!), 'dist', 'codex', 'hook.js') : null;
-    const fromRelease = release !== null && fs.existsSync(release);
-    const state = forwarderState(script, fromRelease ? release : path.join(ROOT, 'dist', 'codex', 'hook.js'));
-    const from = fromRelease && target !== VERSION ? ` from ${target}` : '';
-    if (state === 'missing') return note(false, `Codex: the hooks run ${script}, which is not there. Run stellwerk codex install${from}`);
-    if (state === 'other') return note(false, `Codex: ${script} is not the forwarder of ${fromRelease ? target : VERSION}. Run stellwerk codex install${from}`);
+    const trouble = forwarderTrouble('codex', script);
+    if (trouble !== null) return note(false, `Codex: ${trouble}`);
     note(true, `Codex: ${commands.length} hooks run ${script}. Whether they are allowed only Codex tells (/hooks)`);
+  });
+
+  await part('Cursor', () => {
+    const hooks = stellwerkCursorCommands(readCursorHooks(cursorHooksFile(paths.cursorHome)));
+    if (hooks.length === 0) return note(true, 'Cursor: no Stellwerk hooks (stellwerk cursor install, if you use Cursor)');
+    const script = paths.cursorForwarderFile;
+    const absent = CURSOR_EVENTS.filter((event) => !hooks.some((h) => h.event === event));
+    if (absent.length > 0) return note(false, `Cursor: no hook for ${absent.join(', ')}. Run stellwerk cursor install`);
+    if (hooks.some(({ command }) => (WINDOWS ? command !== forwarderCommand(script) : nodeOfCommand(command, script) === null))) {
+      return note(false, `Cursor: the hooks run another forwarder, not ${script}. Run stellwerk cursor install`);
+    }
+    const gone = WINDOWS ? undefined : hooks.map(({ command }) => nodeOfCommand(command, script)).find((node) => node !== null && !isProgram(node));
+    if (gone !== undefined) return note(false, `Cursor: the hooks run with ${gone}, which is not there any more. Run stellwerk cursor install`);
+    if (olderThan(hubVersion, '0.22.0')) return note(false, `Cursor: the hub is ${hubVersion}, which does not know Cursor yet. Run stellwerk update first`);
+    const trouble = forwarderTrouble('cursor', script);
+    if (trouble !== null) return note(false, `Cursor: ${trouble}`);
+    note(true, `Cursor: ${hooks.length} hooks run ${script}`);
   });
 
   await part('T3 Code', () => {
@@ -1187,7 +1293,11 @@ async function status(): Promise<void> {
 
 /** Whether a hub of this version takes only the secret of the token file from the hooks, not their own token. */
 function beforeOwnToken(version: string | null): boolean {
-  return version !== null && version.localeCompare('0.17.0', 'en', { numeric: true }) < 0;
+  return olderThan(version, '0.17.0');
+}
+
+function olderThan(version: string | null, than: string): boolean {
+  return version !== null && version.localeCompare(than, 'en', { numeric: true }) < 0;
 }
 
 /** The version of the hub that started last, from its log ("--- <time>  Stellwerk X.Y.Z, process N"). */

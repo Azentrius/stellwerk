@@ -73,6 +73,7 @@ jobs:
           mkdir "$HOME"
           node dist/cli.js hooks install --yes
           node dist/cli.js codex install --yes
+          node dist/cli.js cursor install --yes
           node dist/cli.js serve &
           hub=$!
           trap 'kill "$hub" 2> /dev/null || true' EXIT
